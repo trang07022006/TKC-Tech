@@ -2,23 +2,23 @@
 
 Mốc bàn giao 21/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Chuẩn Hóa Giao Diện 100% Nghiệp Vụ Cửa Hàng & Dọn Sạch Mẫu SaaS ngày 21/11/2026
+## Mốc mới nhất · Trải Rộng Toàn Màn Hình & Tinh Gọn Thao Tác Nhanh Tại Quầy ngày 21/11/2026
 
 - **Ngày / người thực hiện:** 21/11/2026 / Antigravity Assistant
-- **Việc đang giải quyết / trạng thái:** Dọn sạch toàn bộ các màn hình và menu tiếng Anh Cloud/SaaS giả định không liên quan đến cửa hàng (`Workflows`, `QR Studio`, `Infrastructure`, `Privacy & API`), tổ chức lại hệ thống điều hướng và bảng điều khiển tổng quan 100% Tiếng Việt phục vụ nghiệp vụ bán điện thoại, sửa chữa và bảo hành TKC Tech theo chuẩn phong cách thẩm mỹ Apple Store / **HOÀN THÀNH**.
-- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/apple-inspired-ui` / commit `94821be`
-- **Các thay đổi cụ thể:**
-  1. `Sidebar.tsx`: Loại bỏ triệt để các mục SaaS tiếng Anh. Menu chính đưa 9 phân hệ nghiệp vụ cửa hàng lên vị trí điều hướng hàng đầu: **Tổng quan**, **Bán hàng**, **Sửa chữa**, **Bảo hành**, **Kho hàng**, **Khách hàng**, **Thu chi & Báo cáo**, **Sao lưu & Dữ liệu**, **Cài đặt**. Giữ khối **Cổng Khách Hàng** (Tra cứu bảo hành, Theo dõi sửa chữa qua SĐT). Phong cách chuẩn Apple với bo góc `rounded-2xl`, chấm tròn xanh indicator `#0071e3`.
-  2. `DashboardPage.tsx`: Chuyển đổi toàn diện từ các chỉ số cloud trừu tượng sang số liệu thực tế cửa hàng:
-     - 4 thẻ KPI chỉ số: **Doanh thu bán máy** (và lãi gộp thực tế), **Điện thoại sẵn bán** (số máy IMEI `IN_STOCK`), **Máy đang sửa chữa** (phiếu tiếp nhận đang xử lý), **Bảo hành đang tiếp nhận** (hồ sơ đối soát IMEI).
-     - Biểu đồ sóng đôi gradient Apple: **Dòng tiền & Hoạt động trong ngày** (08:00 - 20:00 phân biệt bán máy và dịch vụ sửa chữa).
-     - Biểu đồ donut: **Cơ cấu Quỹ & Tài sản** (Quỹ tiền mặt, Tài khoản ngân hàng MB Bank, Hàng tồn kho).
-     - Thanh ribbon thao tác nhanh: **Bán ngay (Giao máy)**, **Tiếp nhận sửa chữa**, **Tiếp nhận bảo hành**, **Kiểm kho IMEI**.
-     - Bảng **Giao dịch & Chứng từ gần nhất**: Danh sách đơn bán máy, phiếu sửa chữa, bảo hành thật từ API với các pill trạng thái đa sắc.
-  3. `Navbar.tsx`: Chuẩn hóa thanh tìm kiếm tiếng Việt (`Tìm theo tổng quan, SĐT, IMEI... ⌘K`), trạng thái hệ thống `🟢 Hệ thống sẵn sàng`, và thông tin trực ca của 3 quản trị viên (`QT1`/`QT2`/`QT3`).
-  4. `LoginPage.tsx`: Việt hóa hoàn toàn ngôn ngữ ("TKC Tech Quản Trị", "Tài khoản mật khẩu" / "Mã QR", "Đăng nhập vào hệ thống"), bảo toàn tác phẩm nghệ thuật 3D crystal glass ring và cơ chế chuyển đổi 3 tài khoản quản trị ngang quyền.
-  5. `MobileNav.tsx`: Dọn sạch danh sách mở rộng, chỉ giữ các phân hệ nghiệp vụ cửa hàng.
-  6. Xóa bỏ hoàn toàn 4 tệp thừa: `WorkflowsPage.tsx`, `QRStudioPage.tsx`, `InfrastructurePage.tsx`, `PrivacyAndApiPage.tsx`.
+- **Việc đang giải quyết / trạng thái:** Xử lý triệt để khoảng trắng thụt lề bằng cách chuyển đổi toàn bộ layout sang full-width trải rộng màn hình (`w-full`), loại bỏ khối hộp đen to cồng kềnh và thay bằng thanh thao tác nhanh tại quầy thanh lịch, tinh gọn, tiện dụng ngay trên đầu trang theo chuẩn Apple Store / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/apple-inspired-ui` / commit `3e11bc1`
+- **Các cải tiến cụ thể:**
+  1. **Full màn hình, triệt tiêu khoảng trắng lề**:
+     - Thay thế toàn bộ giới hạn cứng `max-w-7xl mx-auto` bằng `w-full` và `min-w-0` trên `App.tsx`, `Navbar.tsx`, `DashboardPage.tsx`, `BackupRecoveryPage.tsx`.
+     - Hệ thống thẻ KPI, biểu đồ sóng kép và bảng giao dịch tự động co giãn tỷ lệ vàng theo toàn bộ chiều rộng màn hình làm việc của nhân viên thu ngân/quản trị.
+  2. **Tinh gọn Thao tác Nhanh tại Quầy**:
+     - Xóa bỏ hoàn toàn khối hộp gradient đen cồng kềnh trước đây chắn giữa trang.
+     - Tích hợp một thanh công cụ màu trắng bo góc nhẹ nhàng `rounded-2xl border border-slate-200/80` đặt ngay dưới tiêu đề `Tổng quan Cửa hàng` với 4 nút viên thuốc chuyên biệt:
+       - `Bán ngay (Giao máy)`: Nút xanh Apple Blue `#0071e3` nổi bật nhất.
+       - `Tiếp nhận sửa chữa`: Nút viền xám sáng với icon cờ lê màu hổ phách.
+       - `Tiếp nhận bảo hành`: Nút viền xám sáng với icon khiên bảo hành màu tím.
+       - `Kiểm kho IMEI`: Nút viền xám sáng với icon hộp kho màu ngọc lục bảo.
+     - Thao tác nhanh được đưa lên đầu trang giúp nhân viên trực quầy bấm ngay không cần cuộn trang.
 - **Kết quả kiểm thử & nghiệm thu:**
   - `npm.cmd test`: **43/43 file test đạt**, **173/173 bài test đạt** (100% PASS).
   - `npm.cmd run build`: `tsc -b && vite build` hoàn tất sạch sẽ, 0 lỗi TypeScript.
