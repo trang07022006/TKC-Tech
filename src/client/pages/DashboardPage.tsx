@@ -11,6 +11,7 @@ import {
   Smartphone,
   CreditCard,
   Banknote,
+  Zap,
 } from 'lucide-react';
 import { salesApi, inventoryApi, repairApi, warrantyApi, financeApi } from '../api';
 
@@ -200,7 +201,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-10">
+    <div className="space-y-6 w-full pb-10">
       {/* Top Welcome & Store Operations Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-1">
         <div>
@@ -227,6 +228,45 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               {r}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Sleek Apple-Style Quick Actions Ribbon — Compact & Convenient */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-2.5 px-4 shadow-2xs flex flex-wrap items-center justify-between gap-3 transition-all">
+        <div className="flex items-center space-x-2.5">
+          <div className="w-6 h-6 rounded-lg bg-blue-50 text-[#0071e3] flex items-center justify-center">
+            <Zap className="w-3.5 h-3.5 fill-current" />
+          </div>
+          <span className="text-xs font-bold text-slate-800">
+            Thao tác nhanh tại quầy:
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => onNavigate && onNavigate('sales')}
+            className="px-3.5 py-1.5 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition-all flex items-center cursor-pointer active:scale-95"
+          >
+            <ShoppingCart className="w-3.5 h-3.5 mr-1.5" /> Bán ngay (Giao máy)
+          </button>
+          <button
+            onClick={() => onNavigate && onNavigate('repairs')}
+            className="px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold transition-all flex items-center cursor-pointer active:scale-95"
+          >
+            <Wrench className="w-3.5 h-3.5 mr-1.5 text-amber-500" /> Tiếp nhận sửa chữa
+          </button>
+          <button
+            onClick={() => onNavigate && onNavigate('warranties')}
+            className="px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold transition-all flex items-center cursor-pointer active:scale-95"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-purple-600" /> Tiếp nhận bảo hành
+          </button>
+          <button
+            onClick={() => onNavigate && onNavigate('inventory')}
+            className="px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold transition-all flex items-center cursor-pointer active:scale-95"
+          >
+            <Package className="w-3.5 h-3.5 mr-1.5 text-emerald-600" /> Kiểm kho IMEI
+          </button>
         </div>
       </div>
 
@@ -484,44 +524,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               </span>
               <span className="font-semibold text-slate-900">{formatVND(stats.bankBalance)}</span>
             </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Apple Store Style Quick Ribbon: Thao tác Nghiệp vụ Cửa hàng */}
-      <div className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-3xl p-6 text-white shadow-lg">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight">Thao tác Nhanh tại Quầy</h2>
-            <p className="text-xs text-slate-300 mt-0.5">
-              Tạo đơn bán hàng giao ngay 1 lần, tiếp nhận máy sửa hoặc lập phiếu bảo hành.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              onClick={() => onNavigate && onNavigate('sales')}
-              className="px-4 py-2.5 rounded-full bg-[#0071e3] hover:bg-blue-600 text-white text-xs font-semibold shadow-sm transition-all flex items-center cursor-pointer active:scale-95"
-            >
-              <ShoppingCart className="w-3.5 h-3.5 mr-1.5" /> Bán ngay (Giao máy)
-            </button>
-            <button
-              onClick={() => onNavigate && onNavigate('repairs')}
-              className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-md transition-all flex items-center cursor-pointer active:scale-95"
-            >
-              <Wrench className="w-3.5 h-3.5 mr-1.5" /> Tiếp nhận sửa chữa
-            </button>
-            <button
-              onClick={() => onNavigate && onNavigate('warranties')}
-              className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-md transition-all flex items-center cursor-pointer active:scale-95"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 mr-1.5" /> Tiếp nhận bảo hành
-            </button>
-            <button
-              onClick={() => onNavigate && onNavigate('inventory')}
-              className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-md transition-all flex items-center cursor-pointer active:scale-95"
-            >
-              <Package className="w-3.5 h-3.5 mr-1.5" /> Kiểm kho IMEI
-            </button>
           </div>
         </div>
       </div>

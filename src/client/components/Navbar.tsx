@@ -17,7 +17,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   return (
     <header className="sticky top-0 z-30 px-6 py-3.5 bg-white/80 backdrop-blur-xl border-b border-black/[0.04] transition-all">
-      <div className="flex items-center justify-between gap-4 max-w-7xl mx-auto w-full">
+      <div className="flex items-center justify-between gap-4 w-full">
         {/* Left: Apple-style Search Capsule with ⌘K */}
         <div className="flex items-center space-x-3 flex-1 max-w-md">
           <div className="relative w-full group">

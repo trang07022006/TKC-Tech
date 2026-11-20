@@ -42,7 +42,7 @@ export const BackupRecoveryPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-10">
+    <div className="space-y-6 w-full pb-10">
       <div>
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900">
           Sao lưu & Dữ liệu Cửa hàng
