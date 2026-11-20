@@ -21,6 +21,12 @@ export function createProductionServer(dbPath: string = DB_PATH) {
   const db = new D1DatabaseLocal(dbPath);
   runMigrations(db);
 
+  const adminCount = db.prepare('SELECT COUNT(*) as cnt FROM admin_users').first<{ cnt: number }>()?.cnt || 0;
+  if (adminCount === 0) {
+    console.warn(`[CHÚ Ý VẬN HÀNH] Database tại '${dbPath}' hiện chưa có tài khoản admin.`);
+    console.warn(`Vui lòng chạy 'npm run init-admins' để khởi tạo 3 tài khoản quản trị trước khi sử dụng.`);
+  }
+
   const { app, authService } = createApp(db);
 
   // Serve built static frontend assets when dist/ exists

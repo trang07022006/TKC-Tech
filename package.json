@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "migrate": "tsx scripts/migrate.ts",
     "seed": "tsx scripts/seed.ts",
+    "init-admins": "tsx scripts/init_admins.ts",
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
     "verify-restore": "tsx scripts/verify_restore.ts"

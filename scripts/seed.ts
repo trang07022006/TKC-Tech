@@ -6,6 +6,10 @@ import { AuthService } from '../src/server/auth/auth_service';
 import { runMigrations } from './migrate';
 
 export async function runSeed(db: D1DatabaseLocal) {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('LỖI BẢO VỆ: Không được phép nạp dữ liệu mẫu seed trong môi trường production!');
+  }
+
   console.log('--- Starting Seed Process for TKC Tech (CHỈ DÙNG KIỂM THỬ) ---');
 
   const authService = new AuthService(db);

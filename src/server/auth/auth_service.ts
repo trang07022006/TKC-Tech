@@ -4,6 +4,7 @@ import { AdminUser } from '../../domain/types';
 
 export class AuthService {
   private db: D1DatabaseLocal;
+  private loginAttempts = new Map<string, { failures: number; firstFailedAt: number; lockedUntil: number }>();
 
   constructor(db: D1DatabaseLocal) {
     this.db = db;
@@ -50,13 +51,32 @@ export class AuthService {
     ip = '127.0.0.1',
     userAgent = 'Unknown'
   ): Promise<{ token: string; user: AdminUser }> {
+    const attemptKey = `${(username || '').trim().toLowerCase()}_${ip}`;
+    const now = Date.now();
+    const attempt = this.loginAttempts.get(attemptKey);
+
+    if (attempt && attempt.lockedUntil > now) {
+      const waitMinutes = Math.ceil((attempt.lockedUntil - now) / 60000);
+      throw new Error(`RATE_LIMITED: Đã thử sai quá nhiều lần. Vui lòng thử lại sau ${waitMinutes} phút.`);
+    }
+
     const user = this.db.prepare(`
       SELECT id, username, password_salt, password_hash, full_name, status, created_at, updated_at
       FROM admin_users 
       WHERE username = ?
     `).bind(username).first<AdminUser>();
 
+    const recordFailure = () => {
+      const current = this.loginAttempts.get(attemptKey) || { failures: 0, firstFailedAt: now, lockedUntil: 0 };
+      current.failures += 1;
+      if (current.failures >= 5) {
+        current.lockedUntil = now + 15 * 60 * 1000; // 15 mins lock
+      }
+      this.loginAttempts.set(attemptKey, current);
+    };
+
     if (!user) {
+      recordFailure();
       throw new Error('INVALID_CREDENTIALS: Sai tên đăng nhập hoặc mật khẩu');
     }
 
@@ -66,8 +86,12 @@ export class AuthService {
 
     const isValid = await verifyPassword(password, user.password_salt, user.password_hash);
     if (!isValid) {
+      recordFailure();
       throw new Error('INVALID_CREDENTIALS: Sai tên đăng nhập hoặc mật khẩu');
     }
+
+    // Login successful: reset failed attempt counter
+    this.loginAttempts.delete(attemptKey);
 
     // Generate random session token
     const token = generateRandomHex(32);
@@ -209,11 +233,45 @@ export class AuthService {
     const newHash = await hashPassword(newPass, newSalt);
     const nowISO = new Date().toISOString();
 
-    this.db.getRawDb().prepare(`
-      UPDATE admin_users 
-      SET password_salt = ?, password_hash = ?, updated_at = ? 
-      WHERE id = ?
-    `).run(newSalt, newHash, nowISO, userId);
+    this.db.getRawDb().exec('BEGIN IMMEDIATE');
+    try {
+      this.db.getRawDb().prepare(`
+        UPDATE admin_users 
+        SET password_salt = ?, password_hash = ?, updated_at = ? 
+        WHERE id = ?
+      `).run(newSalt, newHash, nowISO, userId);
+
+      // Invalidate all active sessions for this user upon password change (Session Revocation)
+      this.db.getRawDb().prepare(`
+        UPDATE admin_sessions 
+        SET revoked_at = ? 
+        WHERE user_id = ? AND revoked_at IS NULL
+      `).run(nowISO, userId);
+
+      // Record audit log (without sensitive password data)
+      this.db.getRawDb().prepare(`
+        INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_values)
+        VALUES (?, 'CHANGE_PASSWORD', 'admin_users', ?, 'sessions_revoked=true')
+      `).run(userId, String(userId));
+
+      this.db.getRawDb().exec('COMMIT');
+    } catch (err) {
+      this.db.getRawDb().exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /**
+   * Revokes all active sessions for a user (useful for lost devices or security incidents)
+   */
+  async revokeAllUserSessions(userId: number): Promise<number> {
+    const nowISO = new Date().toISOString();
+    const result = this.db.getRawDb().prepare(`
+      UPDATE admin_sessions
+      SET revoked_at = ?
+      WHERE user_id = ? AND revoked_at IS NULL
+    `).run(nowISO, userId);
+    return Number(result.changes);
   }
 
   /**
