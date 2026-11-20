@@ -32,7 +32,15 @@ export const PublicWarrantyTrackPage: React.FC = () => {
 
   // Input states
   const [phoneInput, setPhoneInput] = useState('');
-  const [tokenInput, setTokenInput] = useState('');
+  const [tokenInput, setTokenInput] = useState(() => {
+    // Check if token was provided in URL path e.g. /track/:token or query ?token=...
+    const path = window.location.pathname;
+    if (path.startsWith('/track/') && !path.startsWith('/track/warranty') && !path.startsWith('/track/repair')) {
+      return path.replace('/track/', '').trim();
+    }
+    const params = new URLSearchParams(window.location.search);
+    return params.get('token') || params.get('code') || '';
+  });
 
   // Results & status states
   const [loading, setLoading] = useState(false);
@@ -41,7 +49,46 @@ export const PublicWarrantyTrackPage: React.FC = () => {
   const [warranties, setWarranties] = useState<WarrantyItem[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
 
-  // Handle Lookup by Phone Number
+  // Auto-trigger token lookup if URL contained token
+  React.useEffect(() => {
+    if (tokenInput && lookupMethod === 'PHONE') {
+      setLookupMethod('TOKEN');
+      handleTokenSearchWithVal(tokenInput);
+    }
+  }, []);
+
+  const handleTokenSearchWithVal = async (val: string) => {
+    const clean = val.trim();
+    if (!clean) return;
+
+    setLoading(true);
+    setError(null);
+    setWarranties([]);
+    setHasSearched(false);
+
+    try {
+      const res = await fetch(`/api/public/track/${encodeURIComponent(clean)}`);
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Không tìm thấy thông tin bảo hành với mã này');
+      }
+
+      if (data.type !== 'WARRANTY') {
+        throw new Error('Mã này là phiếu sửa chữa. Vui lòng chuyển sang cổng Theo dõi sửa chữa.');
+      }
+
+      setSearchedPhone(null);
+      setWarranties([data.warranty]);
+      setHasSearched(true);
+    } catch (err: any) {
+      setError(err.message || 'Lỗi tra cứu mã bí mật');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Handle Lookup by Phone Number via POST
   const handlePhoneSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = phoneInput.trim();
@@ -53,7 +100,11 @@ export const PublicWarrantyTrackPage: React.FC = () => {
     setHasSearched(false);
 
     try {
-      const res = await fetch(`/api/public/warranty/phone?phone=${encodeURIComponent(clean)}`);
+      const res = await fetch('/api/public/warranty/phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: clean }),
+      });
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {

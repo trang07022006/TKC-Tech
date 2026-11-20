@@ -30,9 +30,7 @@ export const PrintInvoice: React.FC<PrintInvoiceProps> = ({ order, onClose }) =>
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
   const qrTargetUrl = order.tracking_token
     ? `${origin}/track/${order.tracking_token}`
-    : order.customer_phone
-    ? `${origin}/track-warranty?phone=${order.customer_phone}`
-    : `${origin}/track-warranty`;
+    : `${origin}/track/warranty`;
 
   useEffect(() => {
     QRCode.toDataURL(qrTargetUrl, { width: 128, margin: 1, errorCorrectionLevel: 'M' })

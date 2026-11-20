@@ -195,6 +195,7 @@ export function createPublicRoutes(db: D1DatabaseLocal) {
           AND '0' || SUBSTR(REPLACE(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '.', ''), '-', ''), '+84', '0'), 3) = ?
         )
       )
+      AND (p.is_anonymized IS NULL OR p.is_anonymized = 0)
       ORDER BY w.current_end_date DESC
     `;
 
@@ -320,6 +321,7 @@ export function createPublicRoutes(db: D1DatabaseLocal) {
         OR t.contact_phone = ?
         OR REPLACE(REPLACE(REPLACE(REPLACE(t.contact_phone, ' ', ''), '.', ''), '-', ''), '+84', '0') = ?
       )
+      AND (p.is_anonymized IS NULL OR p.is_anonymized = 0)
       ORDER BY 
         CASE 
           WHEN t.status IN ('DELIVERED', 'CANCELLED_CANNOT_REPAIR') THEN 1 
@@ -361,7 +363,6 @@ export function createPublicRoutes(db: D1DatabaseLocal) {
         status_label: statusInfo.label,
         progress_step: statusInfo.step,
         is_in_progress: statusInfo.inProgress,
-        fault: row.customer_reported_fault,
       };
     });
 

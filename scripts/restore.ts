@@ -77,7 +77,17 @@ export function restoreBackupFromFile(
 
     // 2. Perform restoration with privacy preservation
     const backupService = new BackupService(sourceDb);
-    backupService.restoreToTargetDatabase(manifest, targetDb);
+    let externalTombstones: any[] = [];
+    try {
+      const tombstonePath = path.resolve(process.cwd(), 'data/privacy_tombstones.json');
+      if (fs.existsSync(tombstonePath)) {
+        externalTombstones = JSON.parse(fs.readFileSync(tombstonePath, 'utf-8'));
+      }
+    } catch {
+      // Non-fatal
+    }
+
+    backupService.restoreToTargetDatabase(manifest, targetDb, externalTombstones);
 
     const partnerCount =
       targetDb.prepare('SELECT COUNT(*) as cnt FROM partners').first<{ cnt: number }>()?.cnt || 0;

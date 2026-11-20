@@ -134,6 +134,46 @@ export class BackupService {
           WHERE id = ?
         `).run(pl.anonymized_at || new Date().toISOString(), partnerId);
 
+        // Clear copied contact info on repair tickets
+        targetDb.getRawDb().prepare(`
+          UPDATE repair_tickets
+          SET contact_phone = NULL, contact_name = 'KHÁCH ĐÃ KHỬ NHẬN DẠNG'
+          WHERE customer_id = ?
+        `).run(partnerId);
+
+        // Clear copied contact info on warranty claims
+        targetDb.getRawDb().prepare(`
+          UPDATE warranty_claims
+          SET contact_phone = NULL
+          WHERE entitlement_id IN (
+            SELECT e.id FROM warranty_entitlements e
+            LEFT JOIN orders o ON e.order_id = o.id
+            LEFT JOIN repair_tickets t ON e.repair_ticket_id = t.id
+            WHERE o.partner_id = ? OR t.customer_id = ?
+          )
+        `).run(partnerId, partnerId);
+
+        // Anonymize associated contact logs
+        targetDb.getRawDb().prepare(`
+          UPDATE contact_logs
+          SET notes = '[ĐÃ KHỬ NHẬN DẠNG THEO YÊU CẦU]'
+          WHERE ticket_id IN (SELECT id FROM repair_tickets WHERE customer_id = ?)
+             OR partner_id = ?
+        `).run(partnerId, partnerId);
+
+        // Revoke associated customer access tokens
+        targetDb.getRawDb().prepare(`
+          UPDATE customer_access_tokens
+          SET is_revoked = 1
+          WHERE (scope_type = 'REPAIR' AND scope_id IN (SELECT id FROM repair_tickets WHERE customer_id = ?))
+             OR (scope_type = 'WARRANTY' AND scope_id IN (
+                  SELECT e.id FROM warranty_entitlements e
+                  LEFT JOIN orders o ON e.order_id = o.id
+                  LEFT JOIN repair_tickets t ON e.repair_ticket_id = t.id
+                  WHERE o.partner_id = ? OR t.customer_id = ?
+                ))
+        `).run(partnerId, partnerId, partnerId);
+
         // Ensure target database also records the privacy audit log entry
         const existingLog = targetDb.prepare('SELECT id FROM privacy_audit_log WHERE partner_id = ?')
           .bind(partnerId)
@@ -147,7 +187,7 @@ export class BackupService {
             pl.request_date || new Date().toISOString().slice(0, 10),
             pl.anonymized_by || 1,
             pl.anonymized_at || new Date().toISOString(),
-            pl.fields_anonymized || 'name,phone,address,notes',
+            pl.fields_anonymized || 'name,phone,address,notes,contact_phone,contact_logs',
             pl.reason || 'Áp dụng lại lệnh khử nhận dạng khi khôi phục sao lưu'
           );
         }

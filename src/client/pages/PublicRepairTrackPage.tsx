@@ -33,7 +33,14 @@ export const PublicRepairTrackPage: React.FC = () => {
 
   // Input states
   const [phoneInput, setPhoneInput] = useState('');
-  const [tokenInput, setTokenInput] = useState('');
+  const [tokenInput, setTokenInput] = useState(() => {
+    const path = window.location.pathname;
+    if (path.startsWith('/track/repair/')) {
+      return path.replace('/track/repair/', '').trim();
+    }
+    const params = new URLSearchParams(window.location.search);
+    return params.get('token') || params.get('code') || '';
+  });
 
   // Results & status states
   const [loading, setLoading] = useState(false);
@@ -43,7 +50,61 @@ export const PublicRepairTrackPage: React.FC = () => {
   const [selectedTicketCode, setSelectedTicketCode] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
 
-  // Handle Lookup by Phone Number
+  // Auto-trigger token lookup if URL contained token
+  React.useEffect(() => {
+    if (tokenInput && lookupMethod === 'PHONE') {
+      setLookupMethod('TOKEN');
+      handleTokenSearchWithVal(tokenInput);
+    }
+  }, []);
+
+  const handleTokenSearchWithVal = async (val: string) => {
+    const clean = val.trim();
+    if (!clean) return;
+
+    setLoading(true);
+    setError(null);
+    setTickets([]);
+    setSelectedTicketCode(null);
+    setHasSearched(false);
+
+    try {
+      const res = await fetch(`/api/public/track/${encodeURIComponent(clean)}`);
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Không tìm thấy hồ sơ sửa chữa với mã này');
+      }
+
+      if (data.type !== 'REPAIR') {
+        throw new Error('Mã này là phiếu bảo hành. Vui lòng chuyển sang cổng Tra cứu bảo hành.');
+      }
+
+      const t = data.ticket;
+      const singleTicket: RepairTicketItem = {
+        ticket_code: t.ticket_code,
+        device: t.device,
+        received_date: t.created_at ? t.created_at.slice(0, 10) : '',
+        promise_date: t.promise_date || null,
+        status: t.status,
+        status_label: t.status_label || t.status,
+        progress_step: t.progress_step || 2,
+        is_in_progress: !['DELIVERED', 'CANCELLED_CANNOT_REPAIR'].includes(t.status),
+        fault: t.fault,
+      };
+
+      setSearchedPhone(null);
+      setTickets([singleTicket]);
+      setSelectedTicketCode(singleTicket.ticket_code);
+      setHasSearched(true);
+    } catch (err: any) {
+      setError(err.message || 'Lỗi tra cứu mã bí mật');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Handle Lookup by Phone Number via POST
   const handlePhoneSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = phoneInput.trim();
@@ -56,7 +117,11 @@ export const PublicRepairTrackPage: React.FC = () => {
     setHasSearched(false);
 
     try {
-      const res = await fetch(`/api/public/repair/phone?phone=${encodeURIComponent(clean)}`);
+      const res = await fetch('/api/public/repair/phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: clean }),
+      });
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
@@ -67,7 +132,6 @@ export const PublicRepairTrackPage: React.FC = () => {
       const ticketList: RepairTicketItem[] = data.tickets || [];
       setTickets(ticketList);
       if (ticketList.length > 0) {
-        // Auto-select first ticket (already sorted with in-progress tickets prioritized!)
         setSelectedTicketCode(ticketList[0].ticket_code);
       }
       setHasSearched(true);

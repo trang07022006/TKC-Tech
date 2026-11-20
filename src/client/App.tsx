@@ -33,8 +33,11 @@ export const App: React.FC = () => {
 
   const [, setAuthToken] = useState<string | null>(() => getToken());
 
-  // Navigation State — unauthenticated users land on login (or can navigate to public portals)
+  // Navigation State — unauthenticated users land on login (or public tracking if path matches)
   const [activeScreen, setActiveScreen] = useState<string>(() => {
+    const path = window.location.pathname;
+    if (path.startsWith('/track/repair')) return 'track-repair';
+    if (path.startsWith('/track')) return 'track-warranty';
     return getToken() ? 'warranties' : 'login';
   });
 

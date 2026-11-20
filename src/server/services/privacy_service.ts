@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { D1DatabaseLocal } from '../db/d1_adapter';
 import { evaluateAnonymizationEligibility, createAnonymizedPartner } from '../../domain/privacy';
 import { getVietnamTodayStr } from '../../domain/dates';
@@ -131,14 +133,75 @@ export class PrivacyService {
         WHERE id = ?
       `).run(anonymized.name, anonymized.phone, anonymized.address, anonymized.notes, nowISO, nowISO, partnerId);
 
-      // 2. Record privacy audit log
+      // 2. Clear copied contact info on repair tickets
+      this.db.getRawDb().prepare(`
+        UPDATE repair_tickets
+        SET contact_phone = NULL, contact_name = 'KHÁCH ĐÃ KHỬ NHẬN DẠNG'
+        WHERE customer_id = ?
+      `).run(partnerId);
+
+      // 3. Clear copied contact info on warranty claims
+      this.db.getRawDb().prepare(`
+        UPDATE warranty_claims
+        SET contact_phone = NULL
+        WHERE entitlement_id IN (
+          SELECT e.id FROM warranty_entitlements e
+          LEFT JOIN orders o ON e.order_id = o.id
+          LEFT JOIN repair_tickets t ON e.repair_ticket_id = t.id
+          WHERE o.partner_id = ? OR t.customer_id = ?
+        )
+      `).run(partnerId, partnerId);
+
+      // 4. Anonymize associated contact logs
+      this.db.getRawDb().prepare(`
+        UPDATE contact_logs
+        SET notes = '[ĐÃ KHỬ NHẬN DẠNG THEO YÊU CẦU]'
+        WHERE ticket_id IN (SELECT id FROM repair_tickets WHERE customer_id = ?)
+           OR partner_id = ?
+      `).run(partnerId, partnerId);
+
+      // 5. Revoke associated customer access tokens
+      this.db.getRawDb().prepare(`
+        UPDATE customer_access_tokens
+        SET is_revoked = 1
+        WHERE (scope_type = 'REPAIR' AND scope_id IN (SELECT id FROM repair_tickets WHERE customer_id = ?))
+           OR (scope_type = 'WARRANTY' AND scope_id IN (
+                SELECT e.id FROM warranty_entitlements e
+                LEFT JOIN orders o ON e.order_id = o.id
+                LEFT JOIN repair_tickets t ON e.repair_ticket_id = t.id
+                WHERE o.partner_id = ? OR t.customer_id = ?
+              ))
+      `).run(partnerId, partnerId, partnerId);
+
+      // 6. Record privacy audit log
       this.db.getRawDb().prepare(`
         INSERT INTO privacy_audit_log (
           partner_id, request_date, anonymized_by, anonymized_at, fields_anonymized, reason
-        ) VALUES (?, date('now'), ?, ?, 'name,phone,address,notes', ?)
+        ) VALUES (?, date('now'), ?, ?, 'name,phone,address,notes,contact_phone,contact_logs', ?)
       `).run(partnerId, userId, nowISO, reason);
 
       this.db.getRawDb().exec('COMMIT');
+
+      // 7. Persist tombstone outside running DB to survive database restores
+      try {
+        const tombstoneDir = path.resolve(process.cwd(), 'data');
+        if (!fs.existsSync(tombstoneDir)) fs.mkdirSync(tombstoneDir, { recursive: true });
+        const tombstonePath = path.join(tombstoneDir, 'privacy_tombstones.json');
+        let tombstones: any[] = [];
+        if (fs.existsSync(tombstonePath)) {
+          tombstones = JSON.parse(fs.readFileSync(tombstonePath, 'utf-8'));
+        }
+        tombstones.push({
+          partner_id: partnerId,
+          partner_code: partner!.partner_code,
+          anonymized_at: nowISO,
+          anonymized_by: userId,
+          reason,
+        });
+        fs.writeFileSync(tombstonePath, JSON.stringify(tombstones, null, 2), 'utf-8');
+      } catch {
+        // Non-fatal if filesystem write has permission issue
+      }
     } catch (err) {
       this.db.getRawDb().exec('ROLLBACK');
       throw err;
