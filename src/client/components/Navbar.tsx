@@ -12,7 +12,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   isOffline,
-  activeScreenTitle = 'Overview',
+  activeScreenTitle = 'Tổng quan',
   onNavigate,
 }) => {
   return (
@@ -24,7 +24,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors group-hover:text-slate-600" />
             <input
               type="text"
-              placeholder={`Search ${activeScreenTitle}...`}
+              placeholder={`Tìm theo ${activeScreenTitle.toLowerCase()}, SĐT, IMEI...`}
               className="w-full pl-10 pr-12 py-2 text-xs bg-slate-100/70 hover:bg-slate-100 focus:bg-white border border-transparent focus:border-slate-300 rounded-full outline-none focus:ring-2 focus:ring-blue-500/20 text-slate-800 placeholder-slate-400 transition-all shadow-xs"
             />
             <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 pointer-events-none">
@@ -39,23 +39,22 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center space-x-3.5">
           {isOffline ? (
             <span className="flex items-center bg-amber-500/10 text-amber-700 border border-amber-200/80 px-3 py-1 rounded-full text-xs font-semibold animate-pulse">
-              <WifiOff className="w-3.5 h-3.5 mr-1.5" /> Offline Mode
+              <WifiOff className="w-3.5 h-3.5 mr-1.5" /> Chế độ ngoại tuyến
             </span>
           ) : (
-            /* System Normal Pill with Glowing Green Pulse Dot (from screenshot) */
             <div className="flex items-center gap-2 px-3 py-1 bg-white border border-slate-200/80 rounded-full shadow-2xs">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
               </span>
-              <span className="text-xs font-medium text-slate-700">System Normal</span>
+              <span className="text-xs font-medium text-slate-700">Hệ thống sẵn sàng</span>
             </div>
           )}
 
           {/* Notification Bell */}
           <button
             className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-all cursor-pointer relative"
-            title="Notifications"
+            title="Thông báo"
           >
             <Bell className="w-4 h-4" />
             <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white"></span>

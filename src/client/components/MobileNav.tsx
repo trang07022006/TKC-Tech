@@ -52,14 +52,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
   ];
 
   const secondaryItems = [
-    { id: 'workflows', label: 'Workflows', icon: LayoutDashboard },
-    { id: 'qr-studio', label: 'QR Studio', icon: Search },
-    { id: 'infrastructure', label: 'Infrastructure', icon: Package },
-    { id: 'backup-recovery', label: 'Backup & Recovery', icon: ShieldCheck },
-    { id: 'privacy-api', label: 'Privacy & API', icon: ShieldCheck },
     { id: 'warranties', label: 'Bảo hành & Lượt xử lý', icon: ShieldCheck },
     { id: 'partners', label: 'Khách hàng & Đối tác', icon: Users },
     { id: 'finance', label: 'Thu chi & Báo cáo', icon: BarChart3 },
+    { id: 'backup-recovery', label: 'Sao lưu & Dữ liệu', icon: ShieldCheck },
     { id: 'settings', label: 'Cài đặt & Nhật ký', icon: Settings },
     { id: 'track-warranty', label: 'Cổng tra bảo hành (Khách)', icon: Search },
     { id: 'track-repair', label: 'Cổng theo dõi sửa (Khách)', icon: Search },

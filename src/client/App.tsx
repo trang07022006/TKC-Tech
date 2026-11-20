@@ -10,11 +10,7 @@ import { PublicWarrantyTrackPage } from './pages/PublicWarrantyTrackPage';
 import { PublicRepairTrackPage } from './pages/PublicRepairTrackPage';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { WorkflowsPage } from './pages/WorkflowsPage';
-import { QRStudioPage } from './pages/QRStudioPage';
-import { InfrastructurePage } from './pages/InfrastructurePage';
 import { BackupRecoveryPage } from './pages/BackupRecoveryPage';
-import { PrivacyAndApiPage } from './pages/PrivacyAndApiPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { SalesPage } from './pages/SalesPage';
 import { RepairsPage } from './pages/RepairsPage';
@@ -120,17 +116,13 @@ export const App: React.FC = () => {
     // If not logged in and choosing admin screen, redirect to login
     const adminScreens = [
       'dashboard',
-      'workflows',
-      'qr-studio',
-      'infrastructure',
-      'backup-recovery',
-      'privacy-api',
       'inventory',
       'sales',
       'repairs',
       'warranties',
       'partners',
       'finance',
+      'backup-recovery',
       'settings',
     ];
     if (!currentUser && adminScreens.includes(screenId)) {
@@ -143,17 +135,7 @@ export const App: React.FC = () => {
   const getScreenTitle = (screenId: string): string => {
     switch (screenId) {
       case 'dashboard':
-        return 'Overview';
-      case 'workflows':
-        return 'Workflows';
-      case 'qr-studio':
-        return 'QR Studio';
-      case 'infrastructure':
-        return 'Infrastructure';
-      case 'backup-recovery':
-        return 'Backup & Recovery';
-      case 'privacy-api':
-        return 'Privacy & API';
+        return 'Tổng quan';
       case 'inventory':
         return 'Kho hàng';
       case 'sales':
@@ -166,6 +148,8 @@ export const App: React.FC = () => {
         return 'Khách hàng';
       case 'finance':
         return 'Thu chi & Báo cáo';
+      case 'backup-recovery':
+        return 'Sao lưu & Dữ liệu';
       case 'settings':
         return 'Cài đặt';
       case 'track-warranty':
@@ -175,7 +159,7 @@ export const App: React.FC = () => {
       case 'login':
         return 'Đăng nhập';
       default:
-        return 'Overview';
+        return 'Tổng quan';
     }
   };
 
@@ -198,16 +182,6 @@ export const App: React.FC = () => {
             onNavigate={(screen) => handleSelectScreen(screen)}
           />
         );
-      case 'workflows':
-        return <WorkflowsPage />;
-      case 'qr-studio':
-        return <QRStudioPage />;
-      case 'infrastructure':
-        return <InfrastructurePage />;
-      case 'backup-recovery':
-        return <BackupRecoveryPage />;
-      case 'privacy-api':
-        return <PrivacyAndApiPage />;
       case 'inventory':
         return <InventoryPage />;
       case 'sales':
@@ -220,6 +194,8 @@ export const App: React.FC = () => {
         return <PartnersPage />;
       case 'finance':
         return <FinanceReportsPage />;
+      case 'backup-recovery':
+        return <BackupRecoveryPage />;
       case 'settings':
         return <SettingsPage currentUsername={currentUser?.username} />;
       default:

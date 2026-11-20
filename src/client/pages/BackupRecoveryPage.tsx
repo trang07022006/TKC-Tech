@@ -45,7 +45,7 @@ export const BackupRecoveryPage: React.FC = () => {
     <div className="space-y-6 max-w-7xl mx-auto pb-10">
       <div>
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900">
-          Backup & Recovery
+          Sao lưu & Dữ liệu Cửa hàng
         </h1>
         <p className="text-xs text-slate-500 mt-1">
           Quy trình sao lưu nguyên tử điểm-thời-gian, mã hóa AES-256-GCM và diễn tập phục hồi thảm họa.
