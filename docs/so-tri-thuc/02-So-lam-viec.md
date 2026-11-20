@@ -2,7 +2,27 @@
 
 Mốc bàn giao 20/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Hoàn tất Chuẩn bị Vận hành Thật (Pre-Production Readiness) ngày 20/11/2026
+## Mốc mới nhất · Nâng Cấp Giao Diện Chuẩn Thiết Kế Apple Store ngày 20/11/2026
+
+- **Ngày / người thực hiện:** 20/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Hoàn thiện toàn bộ hệ thống giao diện theo 6 màn hình thiết kế mới được cung cấp và chuẩn hóa phong cách thẩm mỹ Apple Store (nền trắng bạc `#f5f5f7`, typography SF Pro / Inter, bo góc mềm `rounded-3xl`, bóng đổ tinh tế `shadow-[0_4px_24px_rgba(0,0,0,0.04)]`, thanh điều hướng kính mờ `backdrop-blur-xl`, nút viên thuốc Apple Blue `#0071e3`, công tắc trượt Apple Switches và điều hướng chấm tròn xanh) / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/apple-inspired-ui`
+- **Các màn hình nâng cấp & bổ sung:**
+  1. `LoginPage.tsx`: Bố cục chia đôi chuẩn Apple với tác phẩm 3D crystal glass ring "Intelligence, Refined.", thẻ đăng nhập nổi với switch "Credentials" / "QR Login", các nút liên kết Apple/Google/SSO và "Quick Scan Login".
+  2. `DashboardPage.tsx` (Overview): 4 thẻ KPI chỉ số với sparkline biểu đồ mượt, biểu đồ sóng đôi gradient "Performance & API Traffic" (08:00 - 20:00), biểu đồ donut đồng tâm "Resource Allocation" (78% Storage, 64% Memory), bảng "Recent Activity" với các pill trạng thái đa sắc và thanh ribbon truy cập nhanh nghiệp vụ cửa hàng.
+  3. `WorkflowsPage.tsx`: Interactive "Process Canvas" với 5 nodes tuần tự kết nối bằng đường cong SVG, bảng "Operations Pipeline" và bảng điều khiển tham số "Step Inspector".
+  4. `QRStudioPage.tsx`: Công cụ tạo mã QR với chuyển đổi URL/vCard/Wi-Fi, khung viền kim loại hiển thị mã QR thời gian thực (thư viện `qrcode`), phân tích lượt quét "Scan Analytics" và nhật ký "Verification Log".
+  5. `InfrastructurePage.tsx`: Giám sát tải CPU, RAM, độ trễ API, chi phí hạn mức, sơ đồ mạng "Regional Infrastructure & Topology" và tiến trình snapshot "Backup & Recovery Timeline".
+  6. `PrivacyAndApiPage.tsx`: Thước đo tròn "100% Compliant", trung tâm Developer OpenAPI Hub, các công tắc bật/tắt bảo mật an ninh và bộ xem code JSON với nút "Test Endpoint".
+  7. `BackupRecoveryPage.tsx`: Tích hợp sao lưu mã hóa AES-256-GCM và kịch bản diễn tập đối soát khôi phục thảm họa tự động.
+  8. `Sidebar.tsx` & `Navbar.tsx`: Thanh điều hướng kính mờ, thanh tìm kiếm dạng viên thuốc `⌘K`, chỉ báo `🟢 System Normal` phát sáng và chấm tròn xanh active indicator.
+- **Kết quả kiểm thử & nghiệm thu:**
+  - `npm.cmd test`: **43/43 file test đạt**, **173/173 bài test đạt** (100% PASS).
+  - `npm.cmd run build`: `tsc -b && vite build` hoàn tất sạch sẽ, không lỗi TypeScript, sinh gói `dist/` thành công.
+
+---
+
+## Mốc trước đó · Hoàn tất Chuẩn bị Vận hành Thật (Pre-Production Readiness) ngày 20/11/2026
 
 - **Ngày / người thực hiện:** 20/11/2026 / Antigravity Assistant
 - **Việc đang giải quyết / trạng thái:** Đã hoàn tất toàn bộ 5 giai đoạn sẵn sàng vận hành thật trên nhánh riêng `feature/production-readiness`, vượt qua 173/173 bài kiểm thử (43 file test) và hoàn thành diễn tập đối soát khôi phục thảm họa với 100% khớp dữ liệu / **HOÀN THÀNH**.

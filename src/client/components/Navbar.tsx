@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Search, Bell, WifiOff } from 'lucide-react';
+import { Search, Bell, WifiOff } from 'lucide-react';
 
 interface NavbarProps {
   currentUser: { id: number; username: string; full_name: string } | null;
@@ -12,59 +12,64 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   isOffline,
-  activeScreenTitle = 'Bảo hành',
+  activeScreenTitle = 'Overview',
   onNavigate,
 }) => {
   return (
-    <header className="bg-white border-b border-slate-200/80 sticky top-0 z-30 px-4 md:px-6 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-      <div className="flex items-center justify-between gap-4">
-        {/* Left: Breadcrumbs */}
-        <div className="flex items-center space-x-2 text-xs">
-          <button
-            onClick={() => onNavigate && onNavigate('dashboard')}
-            className="text-slate-400 hover:text-slate-700 transition cursor-pointer flex items-center"
-            title="Về trang tổng quan"
-          >
-            <Home className="w-4 h-4" />
-          </button>
-          <span className="text-slate-500 font-medium">Quản lý</span>
-          <span className="text-slate-300">/</span>
-          <span className="text-slate-900 font-bold">{activeScreenTitle}</span>
-        </div>
-
-        {/* Right: Search, Notifications, Avatar */}
-        <div className="flex items-center space-x-3">
-          {isOffline && (
-            <span className="flex items-center bg-amber-500/10 text-amber-600 border border-amber-200 px-2.5 py-1 rounded-full text-xs font-semibold animate-pulse">
-              <WifiOff className="w-3.5 h-3.5 mr-1" /> Ngoại tuyến
-            </span>
-          )}
-
-          {/* Quick Search Bar */}
-          <div className="relative hidden sm:block">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+    <header className="sticky top-0 z-30 px-6 py-3.5 bg-white/80 backdrop-blur-xl border-b border-black/[0.04] transition-all">
+      <div className="flex items-center justify-between gap-4 max-w-7xl mx-auto w-full">
+        {/* Left: Apple-style Search Capsule with ⌘K */}
+        <div className="flex items-center space-x-3 flex-1 max-w-md">
+          <div className="relative w-full group">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors group-hover:text-slate-600" />
             <input
               type="text"
-              placeholder="Tìm kiếm nhanh..."
-              className="w-56 md:w-64 pl-8 pr-3 py-1.5 text-xs bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-emerald-600 transition"
+              placeholder={`Search ${activeScreenTitle}...`}
+              className="w-full pl-10 pr-12 py-2 text-xs bg-slate-100/70 hover:bg-slate-100 focus:bg-white border border-transparent focus:border-slate-300 rounded-full outline-none focus:ring-2 focus:ring-blue-500/20 text-slate-800 placeholder-slate-400 transition-all shadow-xs"
             />
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 pointer-events-none">
+              <kbd className="px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white border border-slate-200/80 rounded-md shadow-2xs">
+                ⌘K
+              </kbd>
+            </div>
           </div>
+        </div>
+
+        {/* Right: System Status, Notifications & Profile Avatar */}
+        <div className="flex items-center space-x-3.5">
+          {isOffline ? (
+            <span className="flex items-center bg-amber-500/10 text-amber-700 border border-amber-200/80 px-3 py-1 rounded-full text-xs font-semibold animate-pulse">
+              <WifiOff className="w-3.5 h-3.5 mr-1.5" /> Offline Mode
+            </span>
+          ) : (
+            /* System Normal Pill with Glowing Green Pulse Dot (from screenshot) */
+            <div className="flex items-center gap-2 px-3 py-1 bg-white border border-slate-200/80 rounded-full shadow-2xs">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              </span>
+              <span className="text-xs font-medium text-slate-700">System Normal</span>
+            </div>
+          )}
 
           {/* Notification Bell */}
           <button
-            className="relative p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition cursor-pointer"
-            title="Thông báo"
+            className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-all cursor-pointer relative"
+            title="Notifications"
           >
             <Bell className="w-4 h-4" />
             <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white"></span>
           </button>
 
-          {/* User Avatar Circle */}
+          {/* User Avatar with sleek portrait avatar / initials */}
           <div
-            className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center border border-emerald-300 shadow-xs cursor-pointer"
+            onClick={() => onNavigate && onNavigate('settings')}
+            className="flex items-center space-x-2 pl-1 cursor-pointer group"
             title={currentUser ? `${currentUser.full_name} (${currentUser.username})` : 'Quản trị viên'}
           >
-            {currentUser?.username === 'admin2' ? 'Q2' : currentUser?.username === 'admin3' ? 'Q3' : 'QT'}
+            <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-200/80 shadow-xs group-hover:ring-2 group-hover:ring-blue-500/30 transition-all flex items-center justify-center bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-semibold text-xs">
+              {currentUser?.username === 'admin2' ? 'QT2' : currentUser?.username === 'admin3' ? 'QT3' : 'QT1'}
+            </div>
           </div>
         </div>
       </div>

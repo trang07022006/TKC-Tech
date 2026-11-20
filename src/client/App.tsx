@@ -10,6 +10,11 @@ import { PublicWarrantyTrackPage } from './pages/PublicWarrantyTrackPage';
 import { PublicRepairTrackPage } from './pages/PublicRepairTrackPage';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { WorkflowsPage } from './pages/WorkflowsPage';
+import { QRStudioPage } from './pages/QRStudioPage';
+import { InfrastructurePage } from './pages/InfrastructurePage';
+import { BackupRecoveryPage } from './pages/BackupRecoveryPage';
+import { PrivacyAndApiPage } from './pages/PrivacyAndApiPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { SalesPage } from './pages/SalesPage';
 import { RepairsPage } from './pages/RepairsPage';
@@ -113,7 +118,21 @@ export const App: React.FC = () => {
 
   const handleSelectScreen = (screenId: string) => {
     // If not logged in and choosing admin screen, redirect to login
-    const adminScreens = ['dashboard', 'inventory', 'sales', 'repairs', 'warranties', 'partners', 'finance', 'settings'];
+    const adminScreens = [
+      'dashboard',
+      'workflows',
+      'qr-studio',
+      'infrastructure',
+      'backup-recovery',
+      'privacy-api',
+      'inventory',
+      'sales',
+      'repairs',
+      'warranties',
+      'partners',
+      'finance',
+      'settings',
+    ];
     if (!currentUser && adminScreens.includes(screenId)) {
       setActiveScreen('login');
       return;
@@ -124,7 +143,17 @@ export const App: React.FC = () => {
   const getScreenTitle = (screenId: string): string => {
     switch (screenId) {
       case 'dashboard':
-        return 'Tổng quan';
+        return 'Overview';
+      case 'workflows':
+        return 'Workflows';
+      case 'qr-studio':
+        return 'QR Studio';
+      case 'infrastructure':
+        return 'Infrastructure';
+      case 'backup-recovery':
+        return 'Backup & Recovery';
+      case 'privacy-api':
+        return 'Privacy & API';
       case 'inventory':
         return 'Kho hàng';
       case 'sales':
@@ -146,7 +175,7 @@ export const App: React.FC = () => {
       case 'login':
         return 'Đăng nhập';
       default:
-        return 'Bảo hành';
+        return 'Overview';
     }
   };
 
@@ -169,6 +198,16 @@ export const App: React.FC = () => {
             onNavigate={(screen) => handleSelectScreen(screen)}
           />
         );
+      case 'workflows':
+        return <WorkflowsPage />;
+      case 'qr-studio':
+        return <QRStudioPage />;
+      case 'infrastructure':
+        return <InfrastructurePage />;
+      case 'backup-recovery':
+        return <BackupRecoveryPage />;
+      case 'privacy-api':
+        return <PrivacyAndApiPage />;
       case 'inventory':
         return <InventoryPage />;
       case 'sales':
@@ -184,12 +223,16 @@ export const App: React.FC = () => {
       case 'settings':
         return <SettingsPage currentUsername={currentUser?.username} />;
       default:
-        return <WarrantiesPage />;
+        return (
+          <DashboardPage
+            onNavigate={(screen) => handleSelectScreen(screen)}
+          />
+        );
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] flex text-slate-800 font-sans antialiased selection:bg-emerald-600 selection:text-white">
+    <div className="min-h-screen bg-[#f5f5f7] flex text-slate-800 font-sans antialiased selection:bg-blue-600 selection:text-white">
       {/* Offline Warning Banner */}
       {isOffline && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-amber-500 text-slate-900 px-4 py-1.5 text-xs font-bold text-center flex items-center justify-center space-x-2 shadow">
