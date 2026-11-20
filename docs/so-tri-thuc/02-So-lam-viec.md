@@ -2,7 +2,32 @@
 
 Mốc bàn giao 21/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Trải Rộng Toàn Màn Hình & Tinh Gọn Thao Tác Nhanh Tại Quầy ngày 21/11/2026
+## Mốc mới nhất · Xóa Bỏ Hoàn Toàn Khoảng Trắng & Cân Đối Layout Toàn Bộ 7 Màn Hình ngày 21/11/2026
+
+- **Ngày / người thực hiện:** 21/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Xử lý triệt để phản hồi khoảng trắng trên 7 màn hình (`Cài đặt`, `Sao lưu & Dữ liệu`, `Khách hàng`, `Kho hàng`, `Bảo hành`, `Sửa chữa`, `Bán hàng`, `Thu chi & Báo cáo`). Tăng độ tương phản nền canvas chuẩn Apple `#f0f2f5`, bổ sung hệ thống 4 thẻ KPI đồng bộ cho từng phân hệ, lấp đầy khoảng trống đáy màn hình bằng cấu trúc thẻ co giãn tự động `flex-1 min-h-[460px]`/`min-h-[520px]` kèm thanh footer đối soát / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/apple-inspired-ui` / commit `58b53fa`
+- **Các giải pháp cụ thể đã áp dụng:**
+  1. **Độ tương phản nền canvas (#f0f2f5 vs #ffffff)**:
+     - Chuyển toàn bộ nền ứng dụng từ màu xám quá nhạt (`#f5f5f7`) sang xám chuẩn Apple Settings (`#f0f2f5`), giúp các khối thẻ trắng (`#ffffff`) nổi khối rõ rệt với viền `border-slate-200/80` và đổ bóng mềm mại `shadow-2xs`.
+  2. **Bổ sung 4 thẻ KPI đồng bộ cho tất cả các phân hệ**:
+     - `Bán hàng`: Doanh thu ghi nhận, Tổng đơn bán & cọc, Đã bàn giao máy, Công nợ khách mua.
+     - `Sửa chữa`: Tổng máy nhận sửa, Đang sửa chữa, Chờ duyệt giá / Hẹn trả, Đã hoàn tất trả máy.
+     - `Kho hàng`: Máy sẵn bán IN_STOCK, Linh kiện & phụ kiện, Máy khách gửi giữ hộ, Máy bảo hành / Lỗi.
+     - `Khách hàng`: Tổng đối tác, Khách mua hàng, Nhà cung cấp máy/LK, Thợ kỹ thuật ngoài.
+     - `Thu chi & Báo cáo`: Doanh thu thuần, Lãi gộp quản trị, Tổng số dư các quỹ, Công nợ phải thu.
+  3. **Lấp đầy khoảng trống đáy và loại bỏ giới hạn co cụm**:
+     - Gỡ bỏ hoàn toàn các lớp hạn chế chiều rộng (`max-w-3xl`, `max-w-2xl`) trên các tab P&L, Sổ quỹ và Khóa kỳ; chuyển sang bố cục chia cột công thái học (2 cột phân tích đối sánh).
+     - Màn hình `Sao lưu & Dữ liệu`: Bổ sung bảng Lịch sử Snapshot & Nhật ký đối soát tính toàn vẹn sha256 (0 vi phạm) lấp đầy 70% vùng trống phía dưới.
+     - Màn hình `Cài đặt`: Căn chỉnh toàn bộ 5 tab cấu hình theo chiều cao chuẩn `min-h-[520px]` ghim nút lưu và bảng kiểm toán cân đối.
+     - Màn hình `Khách hàng & Đối tác`: Lưới card mở rộng 4 cột linh hoạt, tích hợp ô tìm kiếm nhanh và thanh tổng kết cuối trang.
+- **Kết quả kiểm thử & nghiệm thu:**
+  - `npm.cmd test`: **43/43 file test đạt**, **173/173 bài test đạt** (100% PASS).
+  - `npm.cmd run build`: `tsc -b && vite build` hoàn tất sạch sẽ, 0 lỗi TypeScript.
+
+---
+
+## Mốc trước đó · Trải Rộng Toàn Màn Hình & Tinh Gọn Thao Tác Nhanh Tại Quầy ngày 21/11/2026
 
 - **Ngày / người thực hiện:** 21/11/2026 / Antigravity Assistant
 - **Việc đang giải quyết / trạng thái:** Xử lý triệt để khoảng trắng thụt lề bằng cách chuyển đổi toàn bộ layout sang full-width trải rộng màn hình (`w-full`), loại bỏ khối hộp đen to cồng kềnh và thay bằng thanh thao tác nhanh tại quầy thanh lịch, tinh gọn, tiện dụng ngay trên đầu trang theo chuẩn Apple Store / **HOÀN THÀNH**.
