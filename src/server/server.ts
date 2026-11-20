@@ -6,9 +6,10 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { D1DatabaseLocal } from './db/d1_adapter';
 import { createApp } from './app';
 import { runMigrations } from '../../scripts/migrate';
+import { resolveDatabasePath } from './db/db_config';
 
 const PORT = Number(process.env.PORT || 8787);
-const DB_PATH = process.env.DB_PATH || path.resolve(process.cwd(), 'data/tkc_tech.db');
+const DB_PATH = resolveDatabasePath(process.env.DB_PATH);
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
 
 export function createProductionServer(dbPath: string = DB_PATH) {

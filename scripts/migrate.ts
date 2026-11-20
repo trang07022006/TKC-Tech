@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { D1DatabaseLocal } from '../src/server/db/d1_adapter';
+import { resolveDatabasePath } from '../src/server/db/db_config';
 
 /**
  * Safely strips SQL comments (both block and single-line comments)
@@ -133,7 +134,7 @@ if (isDirectRun) {
     }
   }
 
-  const dbPath = process.env.DB_PATH || dbArg || path.resolve(process.cwd(), 'data/tkc_tech_dev.db');
+  const dbPath = resolveDatabasePath(dbArg);
   const dir = path.dirname(dbPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
