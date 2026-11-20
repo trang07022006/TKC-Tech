@@ -231,6 +231,38 @@ export const App: React.FC = () => {
     }
   };
 
+  // Standalone Views for unauthenticated visitors (No Sidebar, No Admin Top Navbar)
+  if (!currentUser) {
+    if (activeScreen === 'track-warranty') {
+      return (
+        <div className="min-h-screen bg-[#f5f5f7]">
+          <PublicWarrantyTrackPage />
+        </div>
+      );
+    }
+    if (activeScreen === 'track-repair') {
+      return (
+        <div className="min-h-screen bg-[#f5f5f7]">
+          <PublicRepairTrackPage />
+        </div>
+      );
+    }
+    return (
+      <LoginPage
+        onLoginSuccess={(user, token) => handleLoginSuccess(user, token)}
+      />
+    );
+  }
+
+  // If authenticated user deliberately visits 'login', show standalone LoginPage
+  if (activeScreen === 'login') {
+    return (
+      <LoginPage
+        onLoginSuccess={(user, token) => handleLoginSuccess(user, token)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f5f5f7] flex text-slate-800 font-sans antialiased selection:bg-blue-600 selection:text-white">
       {/* Offline Warning Banner */}
@@ -244,7 +276,7 @@ export const App: React.FC = () => {
       <Sidebar
         activeScreen={activeScreen}
         onSelectScreen={handleSelectScreen}
-        isAdmin={!!currentUser}
+        isAdmin={true}
         currentUser={currentUser}
         onLogout={handleLogout}
       />
@@ -268,7 +300,7 @@ export const App: React.FC = () => {
       <MobileNav
         activeScreen={activeScreen}
         onSelectScreen={handleSelectScreen}
-        isAdmin={!!currentUser}
+        isAdmin={true}
       />
 
       {/* Printable Invoice Modal (if active) */}
