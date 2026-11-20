@@ -2,7 +2,37 @@
 
 Mốc bàn giao 20/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Cấu hình Antigravity ngày 20/11/2026
+## Mốc mới nhất · Hoàn tất Chuẩn bị Vận hành Thật (Pre-Production Readiness) ngày 20/11/2026
+
+- **Ngày / người thực hiện:** 20/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Đã hoàn tất toàn bộ 5 giai đoạn sẵn sàng vận hành thật trên nhánh riêng `feature/production-readiness`, vượt qua 173/173 bài kiểm thử (43 file test) và hoàn thành diễn tập đối soát khôi phục thảm họa với 100% khớp dữ liệu / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit gần nhất:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/production-readiness` / commit `03d9989`
+- **Chuỗi commit các giai đoạn trên nhánh `feature/production-readiness`:**
+  - `62d0416`: *chore: initial baseline commit for TKC Tech pre-production review*
+  - `2a295cf`: *feat(backup): unified database path resolution, AES-256-GCM encrypted backups, and restore parity verification*
+  - `62b2b56`: *feat(auth): 3 real admins initialization, session revocation on password change, and brute-force protection*
+  - `fbe62b0`: *feat(public): POST phone lookup, deep link routing, and full privacy de-identification*
+  - `da8e153`: *feat(sales): sales return NT06, multi-line phone guard, shortened transactions, and concurrent idempotency*
+  - `03d9989`: *chore(prod): production runtime packaging, npm drill command, and zero-vulnerability dependencies*
+- **Kết quả thực đo & nghiệm thu:**
+  - `npm.cmd test`: **43/43 file test đạt**, **173/173 bài test đạt** (100%).
+  - `npm.cmd run build`: `tsc -b && vite build` hoàn tất sạch sẽ, không lỗi TypeScript, sinh gói `dist/` thành công.
+  - `npm.cmd audit --omit=dev`: **0 lỗ hổng bảo mật** trên runtime production dependencies.
+  - `npm.cmd run drill`: Diễn tập sao lưu `VACUUM INTO` + mã hóa `AES-256-GCM` + phục hồi vào DB độc lập + đối soát tự động đạt **0 lỗi khóa ngoại** và **14/14 chỉ mục nghiệp vụ khớp 100%**.
+- **Các tài liệu và tệp bổ sung chính:**
+  - `docs/SAO_LUU_KHOI_PHUC.md`: Hướng dẫn chi tiết vận hành sao lưu, mã hóa, phục hồi thảm họa và đối soát dữ liệu.
+  - `scripts/init_admins.ts`: Script khởi tạo an toàn 3 tài khoản quản trị ban đầu.
+  - `scripts/backup.ts`, `restore.ts`, `verify_restore.ts`, `drill_setup.ts`: Bộ công cụ sao lưu, phục hồi và đối soát.
+  - `src/server/services/sales_return_service.ts`: Dịch vụ hoàn trả hàng sau bán chuẩn NT06.
+- **Bước tiếp theo sẵn sàng đưa vào vận hành thật:**
+  1. Chủ cửa hàng chỉ định đường dẫn lưu trữ database sản xuất qua biến môi trường `DB_PATH` (ví dụ: `C:/TKC_Data/tkc_tech_prod.db`).
+  2. Chạy `npm run migrate` để tạo cấu trúc bảng sạch ban đầu.
+  3. Chạy `npm run init-admins` để đặt mật khẩu riêng cho 3 tài khoản quản trị (`admin1`, `admin2`, `admin3`).
+  4. Khởi chạy hệ thống bằng lệnh `npm start` và định cấu hình lịch chạy `npm run backup` hằng ngày.
+
+---
+
+## Mốc trước đó · Cấu hình Antigravity ngày 20/11/2026
 
 Đã bổ sung rule mặc định, skill và hai sổ ngay trong dự án. Phiên này chỉ cấu hình cách làm việc. Bước kế tiếp cho yêu cầu sửa mã là xác định kho Git chính thức hoặc thực hiện giai đoạn 0 trên bản làm việc sạch. Nếu được giao một yêu cầu cụ thể, dùng yêu cầu đó để chọn giai đoạn 1.
 
