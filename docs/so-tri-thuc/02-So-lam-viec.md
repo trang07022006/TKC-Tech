@@ -1,24 +1,27 @@
 # TKC Tech | Sổ làm việc và bàn giao
 
-Mốc bàn giao 20/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
+Mốc bàn giao 21/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Nâng Cấp Giao Diện Chuẩn Thiết Kế Apple Store ngày 20/11/2026
+## Mốc mới nhất · Chuẩn Hóa Giao Diện 100% Nghiệp Vụ Cửa Hàng & Dọn Sạch Mẫu SaaS ngày 21/11/2026
 
-- **Ngày / người thực hiện:** 20/11/2026 / Antigravity Assistant
-- **Việc đang giải quyết / trạng thái:** Hoàn thiện toàn bộ hệ thống giao diện theo 6 màn hình thiết kế mới được cung cấp và chuẩn hóa phong cách thẩm mỹ Apple Store (nền trắng bạc `#f5f5f7`, typography SF Pro / Inter, bo góc mềm `rounded-3xl`, bóng đổ tinh tế `shadow-[0_4px_24px_rgba(0,0,0,0.04)]`, thanh điều hướng kính mờ `backdrop-blur-xl`, nút viên thuốc Apple Blue `#0071e3`, công tắc trượt Apple Switches và điều hướng chấm tròn xanh) / **HOÀN THÀNH**.
-- **Thư mục làm việc / nhánh:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/apple-inspired-ui`
-- **Các màn hình nâng cấp & bổ sung:**
-  1. `LoginPage.tsx`: Bố cục chia đôi chuẩn Apple với tác phẩm 3D crystal glass ring "Intelligence, Refined.", thẻ đăng nhập nổi với switch "Credentials" / "QR Login", các nút liên kết Apple/Google/SSO và "Quick Scan Login".
-  2. `DashboardPage.tsx` (Overview): 4 thẻ KPI chỉ số với sparkline biểu đồ mượt, biểu đồ sóng đôi gradient "Performance & API Traffic" (08:00 - 20:00), biểu đồ donut đồng tâm "Resource Allocation" (78% Storage, 64% Memory), bảng "Recent Activity" với các pill trạng thái đa sắc và thanh ribbon truy cập nhanh nghiệp vụ cửa hàng.
-  3. `WorkflowsPage.tsx`: Interactive "Process Canvas" với 5 nodes tuần tự kết nối bằng đường cong SVG, bảng "Operations Pipeline" và bảng điều khiển tham số "Step Inspector".
-  4. `QRStudioPage.tsx`: Công cụ tạo mã QR với chuyển đổi URL/vCard/Wi-Fi, khung viền kim loại hiển thị mã QR thời gian thực (thư viện `qrcode`), phân tích lượt quét "Scan Analytics" và nhật ký "Verification Log".
-  5. `InfrastructurePage.tsx`: Giám sát tải CPU, RAM, độ trễ API, chi phí hạn mức, sơ đồ mạng "Regional Infrastructure & Topology" và tiến trình snapshot "Backup & Recovery Timeline".
-  6. `PrivacyAndApiPage.tsx`: Thước đo tròn "100% Compliant", trung tâm Developer OpenAPI Hub, các công tắc bật/tắt bảo mật an ninh và bộ xem code JSON với nút "Test Endpoint".
-  7. `BackupRecoveryPage.tsx`: Tích hợp sao lưu mã hóa AES-256-GCM và kịch bản diễn tập đối soát khôi phục thảm họa tự động.
-  8. `Sidebar.tsx` & `Navbar.tsx`: Thanh điều hướng kính mờ, thanh tìm kiếm dạng viên thuốc `⌘K`, chỉ báo `🟢 System Normal` phát sáng và chấm tròn xanh active indicator.
+- **Ngày / người thực hiện:** 21/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Dọn sạch toàn bộ các màn hình và menu tiếng Anh Cloud/SaaS giả định không liên quan đến cửa hàng (`Workflows`, `QR Studio`, `Infrastructure`, `Privacy & API`), tổ chức lại hệ thống điều hướng và bảng điều khiển tổng quan 100% Tiếng Việt phục vụ nghiệp vụ bán điện thoại, sửa chữa và bảo hành TKC Tech theo chuẩn phong cách thẩm mỹ Apple Store / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/apple-inspired-ui` / commit `94821be`
+- **Các thay đổi cụ thể:**
+  1. `Sidebar.tsx`: Loại bỏ triệt để các mục SaaS tiếng Anh. Menu chính đưa 9 phân hệ nghiệp vụ cửa hàng lên vị trí điều hướng hàng đầu: **Tổng quan**, **Bán hàng**, **Sửa chữa**, **Bảo hành**, **Kho hàng**, **Khách hàng**, **Thu chi & Báo cáo**, **Sao lưu & Dữ liệu**, **Cài đặt**. Giữ khối **Cổng Khách Hàng** (Tra cứu bảo hành, Theo dõi sửa chữa qua SĐT). Phong cách chuẩn Apple với bo góc `rounded-2xl`, chấm tròn xanh indicator `#0071e3`.
+  2. `DashboardPage.tsx`: Chuyển đổi toàn diện từ các chỉ số cloud trừu tượng sang số liệu thực tế cửa hàng:
+     - 4 thẻ KPI chỉ số: **Doanh thu bán máy** (và lãi gộp thực tế), **Điện thoại sẵn bán** (số máy IMEI `IN_STOCK`), **Máy đang sửa chữa** (phiếu tiếp nhận đang xử lý), **Bảo hành đang tiếp nhận** (hồ sơ đối soát IMEI).
+     - Biểu đồ sóng đôi gradient Apple: **Dòng tiền & Hoạt động trong ngày** (08:00 - 20:00 phân biệt bán máy và dịch vụ sửa chữa).
+     - Biểu đồ donut: **Cơ cấu Quỹ & Tài sản** (Quỹ tiền mặt, Tài khoản ngân hàng MB Bank, Hàng tồn kho).
+     - Thanh ribbon thao tác nhanh: **Bán ngay (Giao máy)**, **Tiếp nhận sửa chữa**, **Tiếp nhận bảo hành**, **Kiểm kho IMEI**.
+     - Bảng **Giao dịch & Chứng từ gần nhất**: Danh sách đơn bán máy, phiếu sửa chữa, bảo hành thật từ API với các pill trạng thái đa sắc.
+  3. `Navbar.tsx`: Chuẩn hóa thanh tìm kiếm tiếng Việt (`Tìm theo tổng quan, SĐT, IMEI... ⌘K`), trạng thái hệ thống `🟢 Hệ thống sẵn sàng`, và thông tin trực ca của 3 quản trị viên (`QT1`/`QT2`/`QT3`).
+  4. `LoginPage.tsx`: Việt hóa hoàn toàn ngôn ngữ ("TKC Tech Quản Trị", "Tài khoản mật khẩu" / "Mã QR", "Đăng nhập vào hệ thống"), bảo toàn tác phẩm nghệ thuật 3D crystal glass ring và cơ chế chuyển đổi 3 tài khoản quản trị ngang quyền.
+  5. `MobileNav.tsx`: Dọn sạch danh sách mở rộng, chỉ giữ các phân hệ nghiệp vụ cửa hàng.
+  6. Xóa bỏ hoàn toàn 4 tệp thừa: `WorkflowsPage.tsx`, `QRStudioPage.tsx`, `InfrastructurePage.tsx`, `PrivacyAndApiPage.tsx`.
 - **Kết quả kiểm thử & nghiệm thu:**
   - `npm.cmd test`: **43/43 file test đạt**, **173/173 bài test đạt** (100% PASS).
-  - `npm.cmd run build`: `tsc -b && vite build` hoàn tất sạch sẽ, không lỗi TypeScript, sinh gói `dist/` thành công.
+  - `npm.cmd run build`: `tsc -b && vite build` hoàn tất sạch sẽ, 0 lỗi TypeScript.
 
 ---
 
