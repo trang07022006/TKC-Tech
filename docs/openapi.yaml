@@ -1,0 +1,306 @@
+openapi: 3.1.1
+info:
+  title: TKC Tech Store Operations API
+  version: 1.0.0
+  description: >
+    HTTP API contract for TKC Tech (Single Phone Store • Repairs • Warranty • Inventory • Finance).
+    All money values are integer VND. Dates follow Asia/Ho_Chi_Minh (UTC+7).
+    All mutating /api/v1/admin/* endpoints support Idempotency-Key header replay protection.
+servers:
+  - url: http://localhost:8787
+    description: Local standalone production server
+  - url: http://localhost:5173
+    description: Local Vite dev server
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Optional unique key to safely retry mutating requests without duplicate side effects.
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: Service healthy
+  /api/auth/login:
+    post:
+      summary: Admin login (PBKDF2-SHA256)
+      responses:
+        '200':
+          description: Session token and admin profile
+        '401':
+          description: Invalid credentials or account locked
+  /api/auth/logout:
+    post:
+      summary: Revoke active admin session on server
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Session revoked
+  /api/auth/me:
+    get:
+      summary: Verify current session
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Authenticated admin profile
+        '401':
+          description: Unauthenticated
+  /api/v1/public/warranty/phone:
+    get:
+      summary: Public warranty lookup by normalized customer phone (rate-limited, PII masked)
+      parameters:
+        - name: phone
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Whitelisted warranty list with days_remaining
+        '400':
+          description: Invalid phone format
+        '429':
+          description: Rate limit exceeded
+  /api/v1/public/repair/phone:
+    get:
+      summary: Public repair tracking by customer or contact phone (rate-limited, read-only)
+      parameters:
+        - name: phone
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Whitelisted repair ticket progress list
+        '400':
+          description: Invalid phone format
+        '429':
+          description: Rate limit exceeded
+  /api/v1/public/track/{token}:
+    get:
+      summary: Complementary QR / secret token lookup for warranty or repair
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Whitelisted warranty or repair status
+        '404':
+          description: Token not found or revoked
+  /api/v1/admin/orders:
+    get:
+      summary: List sales orders
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Orders list
+    post:
+      summary: Create sales or deposit order (OCC device lock)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Order created
+  /api/v1/admin/orders/{id}/deliver:
+    post:
+      summary: Deliver sales order, record payment, issue stock, activate warranty
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Delivered with warranty code and tracking token
+  /api/v1/admin/orders/trade-in:
+    post:
+      summary: Record trade-in (purchase old phone + sell new phone atomically)
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Trade-in recorded
+  /api/v1/admin/inventory/devices:
+    get:
+      summary: List phone devices
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Devices list
+  /api/v1/admin/inventory/items:
+    get:
+      summary: List spare parts and accessories with real-time ledger stock
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Items list
+  /api/v1/admin/inventory/purchase:
+    post:
+      summary: Record supplier purchase receipt (parts and/or devices)
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Purchase voucher created
+  /api/v1/admin/inventory/audit-adjust:
+    post:
+      summary: Record stock count audit adjustment
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Stock adjusted
+  /api/v1/admin/repairs:
+    get:
+      summary: List repair tickets
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Repair tickets list
+    post:
+      summary: Create repair ticket intake (preserves per-ticket contact_phone separately from partner)
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Ticket created with tracking_token
+  /api/v1/admin/repairs/{id}/parts:
+    post:
+      summary: Issue spare parts to approved repair ticket
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Parts issued
+  /api/v1/admin/repairs/{id}/deliver:
+    post:
+      summary: Deliver repaired phone, collect cash/bank fee, activate repair warranty
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Repair delivered with entitlement_code and tracking_token
+  /api/v1/admin/warranties/claims:
+    get:
+      summary: List warranty claims
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Claims list
+    post:
+      summary: Intake warranty claim with callback contact_phone
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Claim created with claim_code and tracking_token
+  /api/v1/admin/warranties/claims/{id}:
+    patch:
+      summary: Persist warranty claim notes/status update with audit log
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Claim updated
+  /api/v1/admin/finance/accounts:
+    get:
+      summary: List cash and bank accounts with signed reconciled balances
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Accounts list
+  /api/v1/admin/finance/transfer:
+    post:
+      summary: Internal fund transfer (conserves total cash, zero P&L impact)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Transfer recorded
+  /api/v1/admin/finance/pnl:
+    get:
+      summary: Managerial Profit & Loss report
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: P&L report
+  /api/v1/admin/finance/nxt:
+    get:
+      summary: Monthly Inventory NXT report (parts + phones)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: NXT report
+  /api/v1/admin/finance/periods/reopen:
+    post:
+      summary: Reopen locked accounting period with mandatory reason
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Period reopened
+  /api/v1/admin/settings/store:
+    get:
+      summary: Get store settings
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Store settings
+    put:
+      summary: Update store settings
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Store settings persisted
+  /api/v1/admin/settings/privacy/check:
+    post:
+      summary: Evaluate customer eligibility for PII anonymization
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Eligibility result and block reasons
+  /api/v1/admin/settings/backup/export:
+    get:
+      summary: Export complete JSON database manifest
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Full JSON backup manifest
+  /api/v1/admin/settings/backup/drill:
+    post:
+      summary: Run independent database recovery and parity drill
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Recovery drill parity report
+

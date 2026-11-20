@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Production Build Artifacts
+dist/
+build/
+*.tsbuildinfo
+
+# Databases & Backups (Preserve customer data outside git)
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/backups/
+backups/
+*.backup.json
+*.enc
+*.key
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Logs & Temporary Files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+coverage/
+.tmp/
+temp/

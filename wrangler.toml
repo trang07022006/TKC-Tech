@@ -1,0 +1,18 @@
+# Cloudflare Workers + D1 Configuration Template (Staging / Production Ready)
+# NOTE: No live deployment or paid plan is provisioned automatically.
+# Replace database_id after running `wrangler d1 create tkc-tech-db` on the store owner's Cloudflare Free account.
+
+name = "tkc-tech-store"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_ENV = "staging"
+TIMEZONE = "Asia/Ho_Chi_Minh"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tkc-tech-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
