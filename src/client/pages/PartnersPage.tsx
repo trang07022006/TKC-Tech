@@ -1,11 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Plus, Phone, MapPin, ShieldAlert, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import {
+  Users,
+  Plus,
+  Phone,
+  MapPin,
+  ShieldAlert,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  UserCheck,
+  Building2,
+  Wrench,
+  Search,
+} from 'lucide-react';
 import { partnersApi } from '../api';
 
 export const PartnersPage: React.FC = () => {
   const [partners, setPartners] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [filterRole, setFilterRole] = useState<'ALL' | 'CUSTOMER' | 'SUPPLIER' | 'CONTRACTOR'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Modal State
   const [showAddModal, setShowAddModal] = useState(false);
@@ -66,15 +80,21 @@ export const PartnersPage: React.FC = () => {
   };
 
   const filtered = partners.filter((p) => {
-    if (filterRole === 'ALL') return true;
-    if (filterRole === 'CUSTOMER') return p.is_customer === 1;
-    if (filterRole === 'SUPPLIER') return p.is_supplier === 1;
-    if (filterRole === 'CONTRACTOR') return p.is_contractor === 1;
+    if (filterRole === 'CUSTOMER' && p.is_customer !== 1) return false;
+    if (filterRole === 'SUPPLIER' && p.is_supplier !== 1) return false;
+    if (filterRole === 'CONTRACTOR' && p.is_contractor !== 1) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const matchName = (p.name || '').toLowerCase().includes(q);
+      const matchPhone = (p.phone || '').includes(q);
+      const matchCode = (p.partner_code || '').toLowerCase().includes(q);
+      return matchName || matchPhone || matchCode;
+    }
     return true;
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
       {/* Notifications */}
       {successMsg && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-bold flex items-center shadow-xs">
@@ -91,7 +111,7 @@ export const PartnersPage: React.FC = () => {
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center">
             <Users className="w-6 h-6 mr-2 text-blue-600" />
@@ -107,99 +127,183 @@ export const PartnersPage: React.FC = () => {
             setErrorMsg(null);
             setShowAddModal(true);
           }}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow flex items-center cursor-pointer transition"
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-full shadow-xs flex items-center cursor-pointer transition active:scale-95"
         >
           <Plus className="w-4 h-4 mr-1" /> Thêm Đối Tác
         </button>
       </div>
 
-      {/* Role Filters */}
-      <div className="flex gap-2">
-        <button
-          onClick={() => setFilterRole('ALL')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-            filterRole === 'ALL' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          Tất cả đối tác ({partners.length})
-        </button>
-        <button
-          onClick={() => setFilterRole('CUSTOMER')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-            filterRole === 'CUSTOMER' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          Khách hàng
-        </button>
-        <button
-          onClick={() => setFilterRole('SUPPLIER')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-            filterRole === 'SUPPLIER' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          Nhà cung cấp
-        </button>
-        <button
-          onClick={() => setFilterRole('CONTRACTOR')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-            filterRole === 'CONTRACTOR' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          Thợ ngoài
-        </button>
+      {/* 4 Apple-style Partner KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Tổng đối tác</span>
+            <Users className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {partners.length} đối tác
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Cơ sở dữ liệu đối tác</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Khách mua hàng</span>
+            <UserCheck className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {partners.filter((p) => p.is_customer === 1).length} khách
+          </div>
+          <p className="text-[11px] text-emerald-600 font-semibold mt-1">Tra cứu theo SĐT</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Nhà cung cấp máy / LK</span>
+            <Building2 className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {partners.filter((p) => p.is_supplier === 1).length} đơn vị
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Đối tác nguồn hàng</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Thợ kỹ thuật ngoài</span>
+            <Wrench className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {partners.filter((p) => p.is_contractor === 1).length} thợ
+          </div>
+          <p className="text-[11px] text-amber-600 font-semibold mt-1">Gia công ép kính, main</p>
+        </div>
       </div>
 
-      {/* Partners List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {loading && partners.length === 0 ? (
-          <div className="col-span-full py-8 text-center text-xs text-slate-500 font-medium">
-            Đang tải danh sách đối tác...
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="col-span-full py-8 text-center text-xs text-slate-500 font-medium">
-            Không có đối tác nào phù hợp bộ lọc.
-          </div>
-        ) : (
-          filtered.map((p) => (
-            <div key={p.id || p.partner_code} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2.5">
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-[11px] font-mono font-bold text-blue-600 uppercase">{p.partner_code}</span>
-                  <h4 className="font-bold text-slate-900 text-sm leading-tight mt-0.5">{p.name}</h4>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {p.is_customer === 1 && (
-                    <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded text-[10px] font-bold">Khách mua</span>
-                  )}
-                  {p.is_supplier === 1 && (
-                    <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-[10px] font-bold">NCC</span>
-                  )}
-                  {p.is_contractor === 1 && (
-                    <span className="px-2 py-0.5 bg-purple-50 text-purple-700 rounded text-[10px] font-bold">Thợ</span>
-                  )}
-                </div>
-              </div>
+      {/* Search & Role Filters Bar */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            onClick={() => setFilterRole('ALL')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+              filterRole === 'ALL' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Tất cả đối tác ({partners.length})
+          </button>
+          <button
+            onClick={() => setFilterRole('CUSTOMER')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+              filterRole === 'CUSTOMER' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Khách hàng
+          </button>
+          <button
+            onClick={() => setFilterRole('SUPPLIER')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+              filterRole === 'SUPPLIER' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Nhà cung cấp
+          </button>
+          <button
+            onClick={() => setFilterRole('CONTRACTOR')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+              filterRole === 'CONTRACTOR' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Thợ ngoài
+          </button>
+        </div>
 
-              <div className="text-xs text-slate-600 space-y-1">
-                {p.phone && (
-                  <div className="flex items-center text-slate-500">
-                    <Phone className="w-3.5 h-3.5 mr-1 text-slate-400" /> {p.phone}
-                  </div>
-                )}
-                {p.address && (
-                  <div className="flex items-center text-slate-500">
-                    <MapPin className="w-3.5 h-3.5 mr-1 text-slate-400" /> {p.address}
-                  </div>
-                )}
-                {p.is_anonymized === 1 && (
-                  <div className="flex items-center text-purple-600 font-semibold text-[11px]">
-                    <ShieldAlert className="w-3.5 h-3.5 mr-1" /> Đã xóa thông tin cá nhân (Khử nhận dạng TH31)
-                  </div>
-                )}
-              </div>
+        <div className="relative sm:w-72">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm theo tên, SĐT, mã KH..."
+            className="w-full pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-200/80 rounded-full outline-none focus:ring-1 focus:ring-blue-500 shadow-2xs"
+          />
+        </div>
+      </div>
+
+      {/* Partners List Grid */}
+      <div className="flex-1 flex flex-col justify-between min-h-[460px] space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {loading && partners.length === 0 ? (
+            <div className="col-span-full py-16 text-center text-xs text-slate-400 font-medium">
+              Đang tải danh sách đối tác...
             </div>
-          ))
-        )}
+          ) : filtered.length === 0 ? (
+            <div className="col-span-full py-16 text-center text-xs text-slate-400 font-medium">
+              Không có đối tác nào phù hợp bộ lọc tìm kiếm.
+            </div>
+          ) : (
+            filtered.map((p) => (
+              <div
+                key={p.id || p.partner_code}
+                className="bg-white rounded-2xl border border-slate-200/80 p-4.5 shadow-2xs hover:shadow-xs transition duration-200 space-y-2.5 flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-mono font-bold text-blue-600 bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded uppercase">
+                        {p.partner_code}
+                      </span>
+                      <h4 className="font-bold text-slate-900 text-sm leading-tight mt-1.5">{p.name}</h4>
+                    </div>
+                    <div className="flex flex-wrap gap-1 shrink-0">
+                      {p.is_customer === 1 && (
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200/60 rounded-full text-[10px] font-bold">Khách mua</span>
+                      )}
+                      {p.is_supplier === 1 && (
+                        <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200/60 rounded-full text-[10px] font-bold">NCC</span>
+                      )}
+                      {p.is_contractor === 1 && (
+                        <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200/60 rounded-full text-[10px] font-bold">Thợ</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-slate-600 space-y-1.5 pt-2">
+                    {p.phone && (
+                      <div className="flex items-center text-slate-500 font-mono text-[11px]">
+                        <Phone className="w-3.5 h-3.5 mr-1.5 text-slate-400 shrink-0" /> {p.phone}
+                      </div>
+                    )}
+                    {p.address && (
+                      <div className="flex items-center text-slate-500 text-[11px] line-clamp-1">
+                        <MapPin className="w-3.5 h-3.5 mr-1.5 text-slate-400 shrink-0" /> {p.address}
+                      </div>
+                    )}
+                    {p.is_anonymized === 1 && (
+                      <div className="flex items-center text-purple-600 font-semibold text-[10px] bg-purple-50 p-1.5 rounded-lg border border-purple-200/60">
+                        <ShieldAlert className="w-3.5 h-3.5 mr-1 shrink-0" /> Khử nhận dạng bảo vệ PII (TH31)
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Sổ nợ riêng biệt</span>
+                  <span className="text-slate-500 font-semibold">Chuẩn KT29</span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Footer Summary */}
+        <div className="p-3.5 px-5 bg-white rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between text-xs text-slate-500">
+          <span className="font-medium">
+            Hiển thị {filtered.length} / {partners.length} đối tác • Dữ liệu mã hóa và bảo vệ PII theo TH31
+          </span>
+          <span className="font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full shadow-2xs">
+            Trang 1 / 1
+          </span>
+        </div>
       </div>
 
       {/* Modal: Thêm Đối Tác Mới */}

@@ -240,7 +240,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f5f7] flex text-slate-800 font-sans antialiased selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen bg-[#f0f2f5] flex text-slate-800 font-sans antialiased selection:bg-blue-600 selection:text-white">
       {/* Offline Warning Banner */}
       {isOffline && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-amber-500 text-slate-900 px-4 py-1.5 text-xs font-bold text-center flex items-center justify-center space-x-2 shadow">
@@ -267,7 +267,7 @@ export const App: React.FC = () => {
           onNavigate={handleSelectScreen}
         />
 
-        <main className="flex-1 w-full min-w-0 p-4 md:p-6 lg:p-8 pb-24 md:pb-8 overflow-y-auto">
+        <main className="flex-1 w-full min-w-0 p-4 md:p-6 lg:p-8 pb-24 md:pb-8 overflow-y-auto flex flex-col">
           {renderScreen()}
         </main>
       </div>

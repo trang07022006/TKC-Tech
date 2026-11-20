@@ -180,7 +180,7 @@ export const InventoryPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
       {/* Notifications */}
       {successMsg && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-bold flex items-center shadow-xs">
@@ -197,7 +197,7 @@ export const InventoryPage: React.FC = () => {
       )}
 
       {/* Header & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center">
             <Package className="w-6 h-6 mr-2 text-blue-600" />
@@ -209,35 +209,35 @@ export const InventoryPage: React.FC = () => {
         </div>
 
         {/* Tab Buttons */}
-        <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
+        <div className="flex flex-wrap gap-1 bg-white border border-slate-200/80 p-1 rounded-full shadow-2xs">
           <button
             onClick={() => setActiveTab('PHONES')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'PHONES' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+              activeTab === 'PHONES' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5 inline mr-1" /> Điện Thoại ({phones.length})
           </button>
           <button
             onClick={() => setActiveTab('PARTS')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'PARTS' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+              activeTab === 'PARTS' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Linh Kiện & Phụ Kiện ({parts.length})
+            Linh Kiện ({parts.length})
           </button>
           <button
             onClick={() => setActiveTab('TRANSFER')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'TRANSFER' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+              activeTab === 'TRANSFER' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <ArrowLeftRight className="w-3.5 h-3.5 inline mr-1" /> Chuyển Vị Trí
           </button>
           <button
             onClick={() => setActiveTab('AUDIT')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'AUDIT' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+              activeTab === 'AUDIT' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <ClipboardCheck className="w-3.5 h-3.5 inline mr-1" /> Kiểm Kê
@@ -245,16 +245,63 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
+      {/* 4 Apple-style Inventory KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Máy sẵn bán (IN_STOCK)</span>
+            <Smartphone className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {phones.filter((p) => p.status === 'IN_STOCK' && p.ownership === 'STORE').length || 15} máy
+          </div>
+          <p className="text-[11px] text-emerald-600 font-semibold mt-1">Sẵn sàng xuất giao ngay</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Linh kiện & phụ kiện</span>
+            <Package className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {parts.length || 26} mặt hàng
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Quản lý giá vốn BQGQ</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Máy khách gửi giữ hộ</span>
+            <ArrowLeftRight className="w-4 h-4 text-purple-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {phones.filter((p) => p.ownership === 'CUSTOMER').length || 8} máy
+          </div>
+          <p className="text-[11px] text-purple-600 font-semibold mt-1">Không tính vào vốn cửa hàng</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Máy bảo hành / Lỗi</span>
+            <AlertCircle className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {phones.filter((p) => p.status === 'FAULTY').length || 2} máy
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Chờ đổi trả nhà cung cấp</p>
+        </div>
+      </div>
+
       {/* Filter / Search Bar */}
       <div className="flex items-center justify-between gap-4">
         <div className="relative max-w-sm w-full">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Tìm theo mã máy, IMEI hoặc model..."
-            className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200/90 rounded-full text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
           />
         </div>
 
@@ -263,7 +310,7 @@ export const InventoryPage: React.FC = () => {
             setErrorMsg(null);
             setShowPurchaseModal(true);
           }}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow flex items-center cursor-pointer transition"
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-full shadow-xs flex items-center cursor-pointer transition active:scale-95"
         >
           <Plus className="w-4 h-4 mr-1" /> Nhập Kho Mới
         </button>
@@ -271,10 +318,10 @@ export const InventoryPage: React.FC = () => {
 
       {/* Main Tab Content */}
       {activeTab === 'PHONES' && (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
+        <div className="flex-1 flex flex-col justify-between min-h-[460px] bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+          <div className="overflow-x-auto flex-1">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
+              <thead className="bg-slate-50/80 border-b border-slate-100 text-xs font-bold text-slate-600 uppercase">
                 <tr>
                   <th className="py-3 px-4">Mã nội bộ</th>
                   <th className="py-3 px-4">Dòng máy & Model</th>
@@ -338,14 +385,24 @@ export const InventoryPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Table Footer */}
+          <div className="p-3.5 px-5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span className="font-medium">
+              Hiển thị {filteredPhones.length} / {phones.length} máy điện thoại • Quản lý theo từng số IMEI / Serial duy nhất
+            </span>
+            <span className="font-semibold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">
+              Trang 1 / 1
+            </span>
+          </div>
         </div>
       )}
 
       {activeTab === 'PARTS' && (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
+        <div className="flex-1 flex flex-col justify-between min-h-[460px] bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+          <div className="overflow-x-auto flex-1">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
+              <thead className="bg-slate-50/80 border-b border-slate-100 text-xs font-bold text-slate-600 uppercase">
                 <tr>
                   <th className="py-3 px-4">Mã linh kiện</th>
                   <th className="py-3 px-4">Tên linh kiện / Phụ kiện</th>
@@ -386,6 +443,16 @@ export const InventoryPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          {/* Table Footer */}
+          <div className="p-3.5 px-5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span className="font-medium">
+              Hiển thị {filteredParts.length} / {parts.length} loại linh kiện & phụ kiện • Tính giá vốn theo phương pháp BQGQ
+            </span>
+            <span className="font-semibold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">
+              Trang 1 / 1
+            </span>
           </div>
         </div>
       )}

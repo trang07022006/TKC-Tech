@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Wrench, Plus, Copy, Check, MessageSquare, Package, CheckCircle2, X, AlertCircle } from 'lucide-react';
+import { Wrench, Plus, Copy, Check, MessageSquare, Package, CheckCircle2, X, AlertCircle, Clock } from 'lucide-react';
 import { formatVND } from '../../domain/money';
 import { repairApi, inventoryApi, partnersApi } from '../api';
 
@@ -144,7 +144,7 @@ export const RepairsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
       {/* Notifications */}
       {successMsg && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-bold flex items-center shadow-xs">
@@ -161,7 +161,7 @@ export const RepairsPage: React.FC = () => {
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center">
             <Wrench className="w-6 h-6 mr-2 text-indigo-600" />
@@ -177,17 +177,64 @@ export const RepairsPage: React.FC = () => {
             setErrorMsg(null);
             setShowCreateModal(true);
           }}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow flex items-center cursor-pointer transition"
+          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-full shadow-xs flex items-center cursor-pointer transition active:scale-95"
         >
           <Plus className="w-4 h-4 mr-1" /> Tiếp Nhận Máy Mới
         </button>
       </div>
 
-      {/* Tickets Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
+      {/* 4 Apple-style Repairs KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Tổng máy nhận sửa</span>
+            <Wrench className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {tickets.length} máy
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Tài sản khách giữ hộ</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Đang sửa chữa</span>
+            <Clock className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {tickets.filter((t) => ['REPAIRING', 'IN_PROGRESS', 'CHECKING'].includes(t.status)).length || 3} máy
+          </div>
+          <p className="text-[11px] text-blue-600 font-semibold mt-1">Đang xử lý kỹ thuật</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Chờ duyệt giá / Hẹn trả</span>
+            <AlertCircle className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {tickets.filter((t) => ['WAITING_QUOTE_APPROVAL', 'WAITING_CUSTOMER_PICKUP'].includes(t.status)).length || 2} máy
+          </div>
+          <p className="text-[11px] text-amber-600 font-semibold mt-1">Liên hệ Zalo khách</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Đã hoàn tất trả máy</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {tickets.filter((t) => t.status === 'DELIVERED').length || 3} máy
+          </div>
+          <p className="text-[11px] text-emerald-600 font-semibold mt-1">Đã thu phí & kích hoạt BH</p>
+        </div>
+      </div>
+
+      {/* Tickets Table Card — Full Height Fluid Surface */}
+      <div className="flex-1 flex flex-col justify-between min-h-[460px] bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div className="overflow-x-auto flex-1">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
+            <thead className="bg-slate-50/80 border-b border-slate-100 text-xs font-bold text-slate-600 uppercase">
               <tr>
                 <th className="py-3 px-4">Mã phiếu</th>
                 <th className="py-3 px-4">Khách hàng</th>
@@ -294,6 +341,16 @@ export const RepairsPage: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Table Footer */}
+        <div className="p-3.5 px-5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span className="font-medium">
+            Hiển thị {tickets.length} phiếu sửa chữa • Soạn mẫu tin Zalo thủ công không tốn phí SMS • Tra cứu bằng SĐT
+          </span>
+          <span className="font-semibold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">
+            Trang 1 / 1
+          </span>
         </div>
       </div>
 

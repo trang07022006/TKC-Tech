@@ -201,7 +201,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="space-y-6 w-full pb-10">
+    <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
       {/* Top Welcome & Store Operations Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-1">
         <div>
@@ -529,7 +529,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Bottom Table: Recent Store Transactions */}
-      <div className="apple-card bg-white p-6">
+      <div className="apple-card bg-white p-6 flex-1 flex flex-col justify-between">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-base font-bold text-slate-900 tracking-tight">

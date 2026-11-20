@@ -8,6 +8,10 @@ import {
   FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
+  TrendingUp,
+  DollarSign,
+  PiggyBank,
+  ShieldCheck,
 } from 'lucide-react';
 import { formatVND } from '../../domain/money';
 import { financeApi } from '../api';
@@ -183,8 +187,17 @@ export const FinanceReportsPage: React.FC = () => {
     }
   };
 
+  const totalFundBalance = accounts.reduce(
+    (sum, a) => sum + Number(a.calculated_balance ?? a.current_balance ?? 0),
+    0
+  );
+  const totalReceivables = debts.reduce(
+    (sum, d) => sum + Number(d.receivable_amount ?? 0),
+    0
+  );
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
       {/* Notifications */}
       {successMsg && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-bold flex items-center shadow-xs">
@@ -201,7 +214,7 @@ export const FinanceReportsPage: React.FC = () => {
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center">
             <BarChart3 className="w-6 h-6 mr-2 text-blue-600" />
@@ -213,43 +226,43 @@ export const FinanceReportsPage: React.FC = () => {
         </div>
 
         {/* Sub-tabs */}
-        <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+        <div className="flex flex-wrap gap-1 bg-white border border-slate-200/80 p-1 rounded-full text-xs font-bold shadow-2xs">
           <button
             onClick={() => setActiveSubTab('PNL')}
-            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-              activeSubTab === 'PNL' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
+              activeSubTab === 'PNL' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Kết Quả Kinh Doanh (P&L)
           </button>
           <button
             onClick={() => setActiveSubTab('NXT')}
-            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-              activeSubTab === 'NXT' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
+              activeSubTab === 'NXT' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Nhập Xuất Tồn ({nxtData.items.length + nxtData.devices.length})
           </button>
           <button
             onClick={() => setActiveSubTab('CASH')}
-            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-              activeSubTab === 'CASH' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
+              activeSubTab === 'CASH' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Sổ Quỹ & Chuyển Tiền
           </button>
           <button
             onClick={() => setActiveSubTab('DEBT')}
-            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-              activeSubTab === 'DEBT' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
+              activeSubTab === 'DEBT' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Công Nợ ({debts.length})
           </button>
           <button
             onClick={() => setActiveSubTab('LOCK')}
-            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-              activeSubTab === 'LOCK' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
+              activeSubTab === 'LOCK' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Khóa Kỳ Tháng
@@ -257,74 +270,151 @@ export const FinanceReportsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* 4 Apple-style Financial KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Doanh thu thuần</span>
+            <DollarSign className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {formatVND(pnl.netRevenue || 0)}
+          </div>
+          <p className="text-[11px] text-emerald-600 font-semibold mt-1">Đã trừ chiết khấu & trả hàng</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Lãi gộp quản trị</span>
+            <TrendingUp className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {formatVND(pnl.grossProfit || 0)}
+          </div>
+          <p className="text-[11px] text-blue-600 font-semibold mt-1">
+            Biên lãi gộp: {pnl.grossMarginPercent || '0.00%'}
+          </p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Tổng số dư các quỹ</span>
+            <PiggyBank className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {formatVND(totalFundBalance)}
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Tiền mặt & MB Bank</p>
+        </div>
+
+        <div className="apple-card p-4 bg-white">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-medium text-slate-500">Công nợ phải thu</span>
+            <ShieldCheck className="w-4 h-4 text-purple-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 tracking-tight">
+            {formatVND(totalReceivables)}
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Theo dõi riêng theo đối tác</p>
+        </div>
+      </div>
+
       {/* P&L Report Tab */}
       {activeSubTab === 'PNL' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-3xl space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="font-bold text-slate-900 text-base">Báo Cáo Kết Quả Kinh Doanh Quản Trị</h3>
-              <p className="text-xs text-slate-500">Kỳ báo cáo: Tháng 11/2026</p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Báo Cáo Kết Quả Kinh Doanh Quản Trị</h3>
+                <p className="text-xs text-slate-500">Kỳ báo cáo: Tháng 11/2026</p>
+              </div>
+              <button
+                onClick={() => {
+                  const csv = `Chỉ tiêu,Số tiền (VNĐ)\nDoanh thu thuần,${pnl.netRevenue}\nGiá vốn hàng bán,${pnl.cogs}\nChi phí trực tiếp dịch vụ,${pnl.serviceDirectCost}\nLãi gộp,${pnl.grossProfit}\nChi phí bảo hành,${pnl.warrantyCost}\nChi phí hoạt động,${pnl.operatingExpenses}\nLợi nhuận quản trị ròng,${pnl.managerialNetProfit}`;
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `pnl_report_${Date.now()}.csv`;
+                  a.click();
+                }}
+                className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full text-xs font-bold flex items-center cursor-pointer transition"
+              >
+                <FileSpreadsheet className="w-4 h-4 mr-1.5 text-emerald-600" /> Xuất Excel/CSV
+              </button>
             </div>
-            <button
-              onClick={() => {
-                const csv = `Chỉ tiêu,Số tiền (VNĐ)\nDoanh thu thuần,${pnl.netRevenue}\nGiá vốn hàng bán,${pnl.cogs}\nChi phí trực tiếp dịch vụ,${pnl.serviceDirectCost}\nLãi gộp,${pnl.grossProfit}\nChi phí bảo hành,${pnl.warrantyCost}\nChi phí hoạt động,${pnl.operatingExpenses}\nLợi nhuận quản trị ròng,${pnl.managerialNetProfit}`;
-                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `pnl_report_${Date.now()}.csv`;
-                a.click();
-              }}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold flex items-center cursor-pointer"
-            >
-              <FileSpreadsheet className="w-4 h-4 mr-1 text-emerald-600" /> Xuất Excel/CSV
-            </button>
+
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between py-2 border-b border-slate-100">
+                <span className="font-semibold text-slate-800">1. Doanh thu bán hàng & dịch vụ ghi nhận:</span>
+                <span className="font-bold text-slate-900">{formatVND(pnl.grossRevenue || 0)}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-100 pl-4 text-xs text-slate-500">
+                <span>Trừ: Giảm giá / Chiết khấu:</span>
+                <span>- {formatVND(pnl.discounts || 0)}</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-slate-200 bg-slate-50 px-3 rounded-xl font-bold">
+                <span className="text-blue-900">Doanh thu thuần:</span>
+                <span className="text-blue-900">{formatVND(pnl.netRevenue || 0)}</span>
+              </div>
+
+              <div className="flex justify-between py-2 border-b border-slate-100 pl-4">
+                <span className="text-slate-700">2. Giá vốn hàng bán (máy & phụ kiện xuất bán):</span>
+                <span className="font-semibold text-slate-800">{formatVND(pnl.cogs || 0)}</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-slate-100 pl-4">
+                <span className="text-slate-700">3. Chi phí trực tiếp dịch vụ (linh kiện sửa + công thợ ngoài):</span>
+                <span className="font-semibold text-slate-800">{formatVND(pnl.serviceDirectCost || 0)}</span>
+              </div>
+
+              <div className="flex justify-between py-2.5 border-b-2 border-slate-200 bg-emerald-50 px-3 rounded-xl font-bold text-base">
+                <span className="text-emerald-950">LÃI GỘP (Gross Profit):</span>
+                <span className="text-emerald-700">{formatVND(pnl.grossProfit || 0)}</span>
+              </div>
+              <div className="flex justify-between text-xs text-slate-500 px-3 italic">
+                <span>Tỷ suất lãi gộp (Lãi gộp / Doanh thu thuần):</span>
+                <span className="font-bold text-slate-700">{pnl.grossMarginPercent || '0.00%'}</span>
+              </div>
+
+              <div className="flex justify-between py-2 border-b border-slate-100 pl-4">
+                <span className="text-slate-700">4. Chi phí bảo hành trong kỳ (linh kiện BH miễn phí):</span>
+                <span className="font-semibold text-red-600">{formatVND(pnl.warrantyCost || 0)}</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-slate-100 pl-4">
+                <span className="text-slate-700">5. Chi phí hoạt động chung (mặt bằng, điện nước, vật tư):</span>
+                <span className="font-semibold text-red-600">{formatVND(pnl.operatingExpenses || 0)}</span>
+              </div>
+
+              <div className="flex justify-between py-3 bg-slate-900 text-white px-4 rounded-xl font-bold text-base mt-4 shadow-sm">
+                <span>LỢI NHUẬN QUẢN TRỊ TRƯỚC THUẾ:</span>
+                <span className="text-emerald-400 font-mono text-lg">{formatVND(pnl.managerialNetProfit || 0)}</span>
+              </div>
+            </div>
           </div>
 
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="font-semibold text-slate-800">1. Doanh thu bán hàng & dịch vụ ghi nhận:</span>
-              <span className="font-bold text-slate-900">{formatVND(pnl.grossRevenue || 0)}</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-slate-100 pl-4 text-xs text-slate-500">
-              <span>Trừ: Giảm giá / Chiết khấu:</span>
-              <span>- {formatVND(pnl.discounts || 0)}</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-slate-200 bg-slate-50 px-2 rounded font-bold">
-              <span className="text-blue-900">Doanh thu thuần:</span>
-              <span className="text-blue-900">{formatVND(pnl.netRevenue || 0)}</span>
-            </div>
-
-            <div className="flex justify-between py-1.5 border-b border-slate-100 pl-4">
-              <span className="text-slate-700">2. Giá vốn hàng bán (máy & phụ kiện xuất bán):</span>
-              <span className="font-semibold text-slate-800">{formatVND(pnl.cogs || 0)}</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-slate-100 pl-4">
-              <span className="text-slate-700">3. Chi phí trực tiếp dịch vụ (linh kiện sửa + công thợ ngoài):</span>
-              <span className="font-semibold text-slate-800">{formatVND(pnl.serviceDirectCost || 0)}</span>
-            </div>
-
-            <div className="flex justify-between py-2 border-b-2 border-slate-300 bg-emerald-50 px-2 rounded font-bold text-base">
-              <span className="text-emerald-950">LÃI GỘP (Gross Profit):</span>
-              <span className="text-emerald-700">{formatVND(pnl.grossProfit || 0)}</span>
-            </div>
-            <div className="flex justify-between text-xs text-slate-500 px-2 italic">
-              <span>Tỷ suất lãi gộp (Lãi gộp / Doanh thu thuần):</span>
-              <span className="font-bold text-slate-700">{pnl.grossMarginPercent || '0.00%'}</span>
-            </div>
-
-            <div className="flex justify-between py-1.5 border-b border-slate-100 pl-4">
-              <span className="text-slate-700">4. Chi phí bảo hành trong kỳ (linh kiện BH miễn phí):</span>
-              <span className="font-semibold text-red-600">{formatVND(pnl.warrantyCost || 0)}</span>
-            </div>
-            <div className="flex justify-between py-1.5 border-b border-slate-100 pl-4">
-              <span className="text-slate-700">5. Chi phí hoạt động chung (mặt bằng, điện nước, vật tư):</span>
-              <span className="font-semibold text-red-600">{formatVND(pnl.operatingExpenses || 0)}</span>
-            </div>
-
-            <div className="flex justify-between py-2.5 bg-blue-900 text-white px-3 rounded-xl font-bold text-lg mt-4">
-              <span>LỢI NHUẬN QUẢN TRỊ TRƯỚC THUẾ:</span>
-              <span className="text-emerald-300">{formatVND(pnl.managerialNetProfit || 0)}</span>
+          {/* Right Insights Column */}
+          <div className="lg:col-span-4 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-3">
+              <h4 className="font-bold text-slate-900 text-sm">Chỉ Số Hiệu Quả Kinh Doanh</h4>
+              <div className="space-y-3 pt-1 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl space-y-1">
+                  <span className="text-slate-500 font-medium">Biên Lãi Gộp (Gross Margin)</span>
+                  <div className="text-lg font-bold text-emerald-600">{pnl.grossMarginPercent || '0.00%'}</div>
+                  <p className="text-[11px] text-slate-400">Tỷ lệ lãi gộp trên doanh thu thuần</p>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl space-y-1">
+                  <span className="text-slate-500 font-medium">Tỷ Suất Chi Phí Bảo Hành</span>
+                  <div className="text-lg font-bold text-slate-700">
+                    {pnl.netRevenue > 0 ? ((pnl.warrantyCost / pnl.netRevenue) * 100).toFixed(1) + '%' : '0.0%'}
+                  </div>
+                  <p className="text-[11px] text-slate-400">Kiểm soát trong ngưỡng an toàn &lt; 3%</p>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl space-y-1">
+                  <span className="text-slate-500 font-medium">Chuẩn Đối Soát Kế Toán</span>
+                  <div className="text-xs font-semibold text-slate-800">Doanh thu ghi nhận khi giao máy</div>
+                  <p className="text-[11px] text-slate-400">Đơn cọc không tính vào doanh thu</p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -409,103 +499,106 @@ export const FinanceReportsPage: React.FC = () => {
 
       {/* Cash Fund Tab */}
       {activeSubTab === 'CASH' && (
-        <div className="space-y-4 max-w-2xl">
-          <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-6 w-full">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {accounts.map((acc) => (
-              <div key={acc.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <div key={acc.id} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
                 <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-1">
                   <span>{acc.account_name}</span>
                   <Wallet className="w-4 h-4 text-blue-500" />
                 </div>
-                <div className="text-2xl font-black text-slate-900">
+                <div className="text-2xl font-black text-slate-900 tracking-tight">
                   {formatVND(acc.calculated_balance ?? acc.current_balance ?? 0)}
                 </div>
-                <span className="text-[11px] bg-slate-100 px-2 py-0.5 rounded text-slate-600 mt-2 inline-block font-mono">
+                <span className="text-[11px] bg-slate-100 px-2.5 py-0.5 rounded-full text-slate-600 mt-2 inline-block font-mono font-medium">
                   {acc.account_code}
                 </span>
               </div>
             ))}
           </div>
 
-          <form onSubmit={handleTransferFunds} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <h4 className="font-bold text-slate-900 text-sm flex items-center">
-              <ArrowDownUp className="w-4 h-4 mr-1.5 text-blue-600" />
-              Chuyển Tiền Giữa Các Quỹ Nội Bộ
-            </h4>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block font-bold uppercase text-slate-600 mb-1">Từ quỹ nguồn</label>
-                <select
-                  value={fromAccountId}
-                  onChange={(e) => setFromAccountId(Number(e.target.value))}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
-                >
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.account_name} ({formatVND(a.calculated_balance ?? a.current_balance ?? 0)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold uppercase text-slate-600 mb-1">Sang quỹ nhận</label>
-                <select
-                  value={toAccountId}
-                  onChange={(e) => setToAccountId(Number(e.target.value))}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg"
-                >
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.account_name} ({formatVND(a.calculated_balance ?? a.current_balance ?? 0)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="block font-bold uppercase text-slate-600 mb-1 text-xs">Số tiền chuyển (VNĐ)</label>
-              <input
-                type="number"
-                step={100000}
-                value={transferAmount}
-                onChange={(e) => setTransferAmount(Number(e.target.value))}
-                className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-bold"
-              />
-            </div>
-            <div>
-              <label className="block font-bold uppercase text-slate-600 mb-1 text-xs">Ghi chú giao dịch</label>
-              <input
-                type="text"
-                value={transferNotes}
-                onChange={(e) => setTransferNotes(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-sm cursor-pointer transition"
-            >
-              Xác Nhận Chuyển Quỹ (Không ảnh hưởng P&L)
-            </button>
-          </form>
-
-          {/* Recent transactions */}
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-            <div className="p-3 bg-slate-50 border-b border-slate-200 font-bold text-xs text-slate-700">
-              Nhật ký giao dịch thu chi gần nhất
-            </div>
-            <div className="divide-y divide-slate-100 text-xs">
-              {transactions.slice(0, 5).map((t) => (
-                <div key={t.id} className="p-3 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-slate-800">{t.tx_type}</span>
-                    <p className="text-[11px] text-slate-500">{t.description || t.notes || '-'}</p>
-                  </div>
-                  <span className={`font-bold ${t.amount >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                    {formatVND(Math.abs(t.amount))}
-                  </span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form onSubmit={handleTransferFunds} className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
+              <h4 className="font-bold text-slate-900 text-sm flex items-center">
+                <ArrowDownUp className="w-4 h-4 mr-1.5 text-blue-600" />
+                Chuyển Tiền Giữa Các Quỹ Nội Bộ
+              </h4>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Từ quỹ nguồn</label>
+                  <select
+                    value={fromAccountId}
+                    onChange={(e) => setFromAccountId(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.account_name} ({formatVND(a.calculated_balance ?? a.current_balance ?? 0)})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ))}
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Sang quỹ nhận</label>
+                  <select
+                    value={toAccountId}
+                    onChange={(e) => setToAccountId(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.account_name} ({formatVND(a.calculated_balance ?? a.current_balance ?? 0)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1 text-xs">Số tiền chuyển (VNĐ)</label>
+                <input
+                  type="number"
+                  step={100000}
+                  value={transferAmount}
+                  onChange={(e) => setTransferAmount(Number(e.target.value))}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1 text-xs">Ghi chú giao dịch</label>
+                <input
+                  type="text"
+                  value={transferNotes}
+                  onChange={(e) => setTransferNotes(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full text-xs cursor-pointer transition active:scale-95 shadow-xs"
+              >
+                Xác Nhận Chuyển Quỹ (Không ảnh hưởng P&L)
+              </button>
+            </form>
+
+            {/* Recent transactions */}
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
+              <div className="p-4 bg-slate-50/80 border-b border-slate-100 font-bold text-xs text-slate-700 flex items-center justify-between">
+                <span>Nhật ký giao dịch thu chi gần nhất</span>
+                <span className="text-[11px] font-normal text-slate-400">Giao dịch đối soát</span>
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {transactions.slice(0, 7).map((t) => (
+                  <div key={t.id} className="p-3.5 flex items-center justify-between hover:bg-slate-50/50 transition">
+                    <div>
+                      <span className="font-bold text-slate-800">{t.tx_type}</span>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{t.description || t.notes || '-'}</p>
+                    </div>
+                    <span className={`font-bold font-mono text-sm ${t.amount >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                      {t.amount >= 0 ? '+' : '-'}{formatVND(Math.abs(t.amount))}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -569,8 +662,8 @@ export const FinanceReportsPage: React.FC = () => {
 
       {/* Month Closing Tab */}
       {activeSubTab === 'LOCK' && (
-        <div className="space-y-4 max-w-2xl">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div className="space-y-4 w-full">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
             <h3 className="font-bold text-slate-900 text-base">Danh Sách Kỳ Kế Toán & Trạng Thái Khóa Sổ</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Khóa kỳ tháng sẽ lưu lại snapshot toàn bộ báo cáo và <strong>chặn hoàn toàn</strong> việc thêm, sửa hoặc xóa giao dịch trong kỳ đã khóa (TH30, KT28, NT21).

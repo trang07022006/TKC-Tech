@@ -279,9 +279,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUsername = 'a
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
       {/* Top Header */}
-      <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+      <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center space-x-2 text-slate-500 text-xs font-semibold uppercase tracking-wider mb-1">
@@ -295,50 +295,50 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUsername = 'a
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl font-bold flex items-center">
+            <span className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-full font-bold flex items-center shadow-2xs">
               <Shield className="w-3.5 h-3.5 mr-1.5" /> 3 Quản Trị Bình Quyền
             </span>
           </div>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex flex-wrap gap-2 mt-6 border-b border-slate-100 pb-2">
+        <div className="flex flex-wrap gap-1.5 mt-6 border-b border-slate-100 pb-2">
           <button
             onClick={() => setActiveTab('store')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer flex items-center ${
-              activeTab === 'store' ? 'bg-blue-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer flex items-center ${
+              activeTab === 'store' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
             <Building className="w-3.5 h-3.5 mr-1.5" /> Thông Tin Cửa Hàng
           </button>
           <button
             onClick={() => setActiveTab('admins')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer flex items-center ${
-              activeTab === 'admins' ? 'bg-blue-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer flex items-center ${
+              activeTab === 'admins' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
             <UserCheck className="w-3.5 h-3.5 mr-1.5" /> 3 Tài Khoản Quản Trị
           </button>
           <button
             onClick={() => setActiveTab('privacy')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer flex items-center ${
-              activeTab === 'privacy' ? 'bg-blue-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer flex items-center ${
+              activeTab === 'privacy' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
             <UserX className="w-3.5 h-3.5 mr-1.5" /> Bảo Vệ Dữ Liệu & Ẩn Danh (TH31)
           </button>
           <button
             onClick={() => setActiveTab('backup')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer flex items-center ${
-              activeTab === 'backup' ? 'bg-blue-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer flex items-center ${
+              activeTab === 'backup' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
             <Database className="w-3.5 h-3.5 mr-1.5" /> Sao Lưu & Diễn Tập (TH32)
           </button>
           <button
             onClick={() => setActiveTab('audit')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer flex items-center ${
-              activeTab === 'audit' ? 'bg-blue-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`px-3.5 py-1.5 text-xs font-bold rounded-full transition cursor-pointer flex items-center ${
+              activeTab === 'audit' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
             <FileText className="w-3.5 h-3.5 mr-1.5" /> Nhật Ký Hệ Thống (Audit Log)
@@ -348,7 +348,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUsername = 'a
 
       {/* Tab 1: Store Information */}
       {activeTab === 'store' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-6">
+        <div className="flex-1 flex flex-col justify-between min-h-[520px] bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs space-y-6">
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-800 flex items-center">
               <Building className="w-4 h-4 mr-2 text-blue-600" />
@@ -455,7 +455,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUsername = 'a
 
       {/* Tab 2: 3 Equal Admin Accounts */}
       {activeTab === 'admins' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-6">
+        <div className="flex-1 flex flex-col justify-between min-h-[520px] bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs space-y-6">
           <div className="border-b border-slate-100 pb-4">
             <div className="flex items-center justify-between">
               <div>
@@ -570,7 +570,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUsername = 'a
 
       {/* Tab 3: Privacy & Anonymization (TH31, NT23, KT34) */}
       {activeTab === 'privacy' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-6">
+        <div className="flex-1 flex flex-col justify-between min-h-[520px] bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs space-y-6">
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-800 flex items-center">
               <UserX className="w-4 h-4 mr-2 text-rose-600" />
@@ -673,7 +673,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUsername = 'a
 
       {/* Tab 4: Backup & Recovery Drill (TH32, NT24, NT25) */}
       {activeTab === 'backup' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-6">
+        <div className="flex-1 flex flex-col justify-between min-h-[520px] bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs space-y-6">
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-800 flex items-center">
               <Database className="w-4 h-4 mr-2 text-indigo-600" />
@@ -738,7 +738,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUsername = 'a
 
       {/* Tab 5: Audit Logs */}
       {activeTab === 'audit' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-6">
+        <div className="flex-1 flex flex-col justify-between min-h-[520px] bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs space-y-6">
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-800 flex items-center">
               <FileText className="w-4 h-4 mr-2 text-slate-700" />

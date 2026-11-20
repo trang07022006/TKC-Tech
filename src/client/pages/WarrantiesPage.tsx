@@ -286,7 +286,7 @@ export const WarrantiesPage: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
       {/* 1. Header Section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -392,7 +392,7 @@ export const WarrantiesPage: React.FC = () => {
       {/* 3. Main Split Layout: Left Table + Right Detail */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left Column (Table & Filters) */}
-        <div className="xl:col-span-8 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
+        <div className="xl:col-span-8 flex-1 flex flex-col justify-between min-h-[560px] bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
           {/* Tabs */}
           <div className="flex items-center space-x-6 border-b border-slate-100 pb-2">
             <button
@@ -626,7 +626,7 @@ export const WarrantiesPage: React.FC = () => {
         </div>
 
         {/* Right Column (Detail Panel for Selected Ticket) */}
-        <div className="xl:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
+        <div className="xl:col-span-4 min-h-[560px] bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4 flex flex-col justify-between">
           {!selectedTicket ? (
             <div className="py-16 text-center text-xs text-slate-400 font-medium">
               Chưa có phiếu bảo hành nào được chọn
