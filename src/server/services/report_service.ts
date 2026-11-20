@@ -149,12 +149,18 @@ export class ReportService {
 
     const recognizedRevenue = (salesRevRow?.total_sales || 0) + (repairRevRow?.total_repairs || 0);
 
-    // 2. Cost of Goods Sold (delivered orders)
+    // 2. Cost of Goods Sold (delivered orders minus returns)
     const cogsRow = this.db.prepare(`
-      SELECT COALESCE(SUM(ABS(l.change_cost_amount)), 0) as total_cogs
+      SELECT COALESCE(SUM(
+        CASE
+          WHEN v.voucher_type = 'OUT_SALE' THEN ABS(l.change_cost_amount)
+          WHEN v.voucher_type = 'IN_CUSTOMER_RETURN' THEN -ABS(l.change_cost_amount)
+          ELSE 0
+        END
+      ), 0) as total_cogs
       FROM inventory_ledger l
       JOIN inventory_vouchers v ON l.voucher_id = v.id
-      WHERE v.voucher_type = 'OUT_SALE' AND l.record_date >= ? AND l.record_date <= ?
+      WHERE v.voucher_type IN ('OUT_SALE', 'IN_CUSTOMER_RETURN') AND l.record_date >= ? AND l.record_date <= ?
     `).bind(startDate, endDate).first<{ total_cogs: number }>();
 
     const costOfGoodsSold = cogsRow?.total_cogs || 0;

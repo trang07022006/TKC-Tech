@@ -5,7 +5,6 @@ import { D1DatabaseLocal } from '../../src/server/db/d1_adapter';
 import { runMigrations } from '../../scripts/migrate';
 import { createApp } from '../../src/server/app';
 import { PrivacyService } from '../../src/server/services/privacy_service';
-import { BackupService } from '../../src/server/services/backup_service';
 import { exportBackupToFile } from '../../scripts/backup';
 import { restoreBackupFromFile } from '../../scripts/restore';
 

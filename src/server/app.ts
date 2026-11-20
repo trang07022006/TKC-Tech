@@ -62,7 +62,9 @@ export function createApp(db: D1DatabaseLocal) {
     const rawBody = await c.req.raw.clone().text();
     const scope = `${method}:${c.req.path}`;
     const requestHash = await hashToken(`${scope}:${rawBody}`);
+    const userId = c.get('userId') || null;
 
+    // Check existing or try to atomically reserve in-flight execution
     const existing = db.prepare(`
       SELECT request_hash, response_status, response_body
       FROM idempotency_records
@@ -83,6 +85,15 @@ export function createApp(db: D1DatabaseLocal) {
           409
         );
       }
+      if (existing.response_status === 0) {
+        return c.json(
+          {
+            error: 'IDEMPOTENCY_IN_FLIGHT: Yêu cầu này đang được xử lý đồng thời. Vui lòng chờ phản hồi.',
+            status: 409,
+          },
+          409
+        );
+      }
       return new Response(existing.response_body, {
         status: existing.response_status,
         headers: {
@@ -92,17 +103,45 @@ export function createApp(db: D1DatabaseLocal) {
       });
     }
 
-    await next();
-
-    // Persist successful responses (2xx) so retries return identical response without re-executing
-    if (c.res && c.res.status >= 200 && c.res.status < 300) {
-      const responseBody = await c.res.clone().text();
-      const userId = c.get('userId') || null;
+    // Atomically reserve this idempotency key in-flight
+    try {
       db.getRawDb().prepare(`
-        INSERT OR IGNORE INTO idempotency_records (
+        INSERT INTO idempotency_records (
           idempotency_key, scope, user_id, request_hash, response_status, response_body
-        ) VALUES (?, ?, ?, ?, ?, ?)
-      `).run(idemKey, scope, userId, requestHash, c.res.status, responseBody);
+        ) VALUES (?, ?, ?, ?, 0, '')
+      `).run(idemKey, scope, userId, requestHash);
+    } catch {
+      // Race condition: another request just reserved it
+      return c.json(
+        {
+          error: 'IDEMPOTENCY_IN_FLIGHT: Yêu cầu này đang được xử lý đồng thời. Vui lòng chờ phản hồi.',
+          status: 409,
+        },
+        409
+      );
+    }
+
+    try {
+      await next();
+
+      // Persist successful responses (2xx)
+      if (c.res && c.res.status >= 200 && c.res.status < 300) {
+        const responseBody = await c.res.clone().text();
+        db.getRawDb().prepare(`
+          UPDATE idempotency_records 
+          SET response_status = ?, response_body = ?
+          WHERE idempotency_key = ?
+        `).run(c.res.status, responseBody, idemKey);
+      } else {
+        // Clear in-flight record on non-success so client can retry
+        db.getRawDb().prepare('DELETE FROM idempotency_records WHERE idempotency_key = ? AND response_status = 0')
+          .run(idemKey);
+      }
+    } catch (err) {
+      // Clear in-flight record on unhandled error
+      db.getRawDb().prepare('DELETE FROM idempotency_records WHERE idempotency_key = ? AND response_status = 0')
+        .run(idemKey);
+      throw err;
     }
   };
 

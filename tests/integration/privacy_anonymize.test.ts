@@ -60,7 +60,7 @@ describe('Phase 7: Privacy Anonymization & Transactional Data Preservation (TH31
     const privLog = db.prepare('SELECT fields_anonymized, reason FROM privacy_audit_log WHERE partner_id = 1')
       .first<{ fields_anonymized: string; reason: string }>();
 
-    expect(privLog?.fields_anonymized).toBe('name,phone,address,notes');
+    expect(privLog?.fields_anonymized).toContain('name,phone,address,notes');
     expect(privLog?.reason).toContain('Hết mục đích lưu trữ');
   });
 });

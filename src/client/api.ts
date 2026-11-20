@@ -163,6 +163,21 @@ export const salesApi = {
       `${BASE_ADMIN}/orders/${orderId}/cancel-deposit`,
       { method: 'POST', body: JSON.stringify(payload) }
     ),
+  returnOrder: (
+    orderId: number,
+    payload?: {
+      reason?: string;
+      refund_account_id?: number;
+      refund_amount?: number;
+      payment_method?: 'CASH' | 'BANK_TRANSFER';
+      restock_location?: 'MAIN_STORE' | 'COUNTER';
+      restock_status?: 'IN_STOCK' | 'FAULTY';
+    }
+  ) =>
+    apiFetch<{ success: boolean; message: string; voucherCode: string }>(
+      `${BASE_ADMIN}/orders/${orderId}/return`,
+      { method: 'POST', body: JSON.stringify(payload || {}) }
+    ),
 };
 
 export const inventoryApi = {

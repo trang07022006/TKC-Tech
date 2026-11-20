@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingCart, Plus, Printer, RefreshCw, CheckCircle2, X, AlertCircle } from 'lucide-react';
+import { ShoppingCart, Plus, Printer, RefreshCw, CheckCircle2, X, AlertCircle, RotateCcw } from 'lucide-react';
 import { formatVND } from '../../domain/money';
 import { PrintInvoice } from '../components/PrintInvoice';
 import { salesApi, inventoryApi, partnersApi } from '../api';
@@ -14,6 +14,10 @@ export const SalesPage: React.FC = () => {
   const [showTradeInModal, setShowTradeInModal] = useState(false);
   const [showDeliverModal, setShowDeliverModal] = useState(false);
   const [deliveringOrder, setDeliveringOrder] = useState<any>(null);
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [returningOrder, setReturningOrder] = useState<any>(null);
+  const [returnReason, setReturnReason] = useState('Khách hàng đổi ý / trả lại máy');
+  const [returnPaymentMethod, setReturnPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
 
   // Form selections & data
   const [customers, setCustomers] = useState<any[]>([]);
@@ -193,6 +197,28 @@ export const SalesPage: React.FC = () => {
     }
   };
 
+  const handleReturnOrder = async () => {
+    if (!returningOrder || submitting) return;
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      const res = await salesApi.returnOrder(returningOrder.id, {
+        reason: returnReason,
+        payment_method: returnPaymentMethod,
+      });
+
+      setShowReturnModal(false);
+      setReturningOrder(null);
+      setSuccessMsg(`Đã hoàn tất trả hàng đơn ${returningOrder.order_code}. Phiếu nhập kho: ${res.voucherCode}`);
+      await loadData();
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Lỗi trả hàng sau bán');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Notifications */}
@@ -323,6 +349,13 @@ export const SalesPage: React.FC = () => {
                             </span>
                           );
                         }
+                        if (ord.status === 'RETURNED') {
+                          return (
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
+                              Đã trả hàng
+                            </span>
+                          );
+                        }
                         return (
                           <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
                             {ord.status}
@@ -346,6 +379,17 @@ export const SalesPage: React.FC = () => {
                             className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center shadow-xs cursor-pointer"
                           >
                             Giao Máy
+                          </button>
+                        )}
+                        {['DELIVERED', 'PAID'].includes(ord.status) && (
+                          <button
+                            onClick={() => {
+                              setReturningOrder(ord);
+                              setShowReturnModal(true);
+                            }}
+                            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold inline-flex items-center shadow-xs cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 mr-1 text-rose-600" /> Trả Hàng
                           </button>
                         )}
                         <button
@@ -722,6 +766,98 @@ export const SalesPage: React.FC = () => {
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
               >
                 {submitting ? 'Đang xử lý...' : 'Xác Nhận Bàn Giao Máy'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Trả Hàng Sau Bán (NT06) */}
+      {showReturnModal && returningOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-black text-slate-900 flex items-center">
+                <RotateCcw className="w-4 h-4 mr-1.5 text-rose-600" />
+                Trả Hàng & Hoàn Tiền ({returningOrder.order_code})
+              </h3>
+              <button onClick={() => setShowReturnModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3 bg-rose-50/60 rounded-xl border border-rose-200/80 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Khách hàng:</span>
+                  <span className="font-bold text-slate-900">{returningOrder.customer_name || 'Khách lẻ'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Tổng giá trị đơn:</span>
+                  <span className="font-bold text-slate-900">{formatVND(returningOrder.total_amount)}</span>
+                </div>
+                <div className="flex justify-between border-t border-rose-200/60 pt-1">
+                  <span className="text-rose-700 font-bold">Số tiền thực hoàn:</span>
+                  <span className="font-extrabold text-rose-700 text-sm">{formatVND(returningOrder.paid_amount)}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Lý do trả hàng</label>
+                <input
+                  type="text"
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-rose-600 bg-white"
+                  placeholder="Ví dụ: Khách đổi ý trong hạn quy định"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Hoàn tiền từ quỹ</label>
+                <div className="flex space-x-3">
+                  <label className="flex items-center space-x-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="returnPayment"
+                      value="CASH"
+                      checked={returnPaymentMethod === 'CASH'}
+                      onChange={() => setReturnPaymentMethod('CASH')}
+                    />
+                    <span>Tiền mặt</span>
+                  </label>
+                  <label className="flex items-center space-x-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="returnPayment"
+                      value="BANK_TRANSFER"
+                      checked={returnPaymentMethod === 'BANK_TRANSFER'}
+                      onChange={() => setReturnPaymentMethod('BANK_TRANSFER')}
+                    />
+                    <span>Ngân hàng</span>
+                  </label>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 italic">
+                * Thiết bị sẽ được nhập lại vào kho chính, quyền bảo hành sẽ bị thu hồi và doanh thu/giá vốn được hoàn nhập chính xác.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowReturnModal(false)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl"
+              >
+                Hủy
+              </button>
+              <button
+                onClick={handleReturnOrder}
+                disabled={submitting}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              >
+                {submitting ? 'Đang xử lý...' : 'Xác Nhận Trả Hàng'}
               </button>
             </div>
           </div>

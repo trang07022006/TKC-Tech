@@ -36,6 +36,14 @@ export class SalesService {
     const warrantyMonths = params.warranty_months ?? 6;
     const deliverImmediately = !!params.deliverImmediately;
 
+    // Pre-generate warranty token outside the transaction to avoid async hash delays while holding write lock
+    let preGeneratedToken: string | undefined;
+    let preGeneratedTokenHash: string | undefined;
+    if (params.deviceId && deliverImmediately) {
+      preGeneratedToken = generateRandomHex(16);
+      preGeneratedTokenHash = await hashToken(preGeneratedToken);
+    }
+
     this.db.getRawDb().exec('BEGIN IMMEDIATE');
     try {
       let costPrice = 0;
@@ -172,8 +180,8 @@ export class SalesService {
           `).run(voucherId, params.order_date, params.deviceId, -costPrice);
 
           // 7. Generate Warranty Entitlement & Secret Customer Access Token
-          rawToken = generateRandomHex(16);
-          const tokenHash = await hashToken(rawToken);
+          rawToken = preGeneratedToken!;
+          const tokenHash = preGeneratedTokenHash!;
           entitlementCode = `BH-${params.order_code}`;
           const endDate = addWarrantyMonths(params.order_date, warrantyMonths);
 
@@ -301,6 +309,14 @@ export class SalesService {
     const newPaidAmount = order.paid_amount + totalAdditionalPayment;
     const newRemainingDebt = order.total_amount - newPaidAmount;
 
+    // Pre-generate warranty token outside the transaction to avoid async delay under lock
+    let preGeneratedToken: string | undefined;
+    let preGeneratedTokenHash: string | undefined;
+    if (line && line.device_id) {
+      preGeneratedToken = generateRandomHex(16);
+      preGeneratedTokenHash = await hashToken(preGeneratedToken);
+    }
+
     this.db.getRawDb().exec('BEGIN IMMEDIATE');
     try {
       // 1. Update order status to DELIVERED
@@ -363,8 +379,8 @@ export class SalesService {
         `).run(voucherId, params.deliveryDate, line.device_id, -line.cost_price);
 
         // 6. Generate Warranty Entitlement & Secret Customer Access Token
-        const rawToken = generateRandomHex(16);
-        const tokenHash = await hashToken(rawToken);
+        const rawToken = preGeneratedToken!;
+        const tokenHash = preGeneratedTokenHash!;
         const entitlementCode = `BH-${order.order_code}`;
         const endDate = addWarrantyMonths(params.deliveryDate, line.warranty_months);
 

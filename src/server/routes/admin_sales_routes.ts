@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { D1DatabaseLocal } from '../db/d1_adapter';
 import { SalesService } from '../services/sales_service';
+import { SalesReturnService } from '../services/sales_return_service';
 import { getVietnamTodayStr } from '../../domain/dates';
 
 export function createAdminSalesRoutes(db: D1DatabaseLocal) {
@@ -65,6 +66,21 @@ export function createAdminSalesRoutes(db: D1DatabaseLocal) {
       }
 
       const firstLine = Array.isArray(body.lines) && body.lines.length > 0 ? body.lines[0] : null;
+
+      if (Array.isArray(body.lines) && body.lines.length > 1) {
+        return c.json({
+          error: 'UNSUPPORTED_MULTI_LINE_SALE: Hệ thống hiện tại áp dụng quy tắc quản lý kho chuẩn: Mỗi đơn bán điện thoại xuất đúng 1 máy theo số IMEI duy nhất (số lượng = 1). Vui lòng tách thành các đơn riêng cho từng thiết bị.',
+          title: 'Lỗi tạo đơn bán hàng'
+        }, 400);
+      }
+
+      if (firstLine && Number(firstLine.quantity || 1) !== 1) {
+        return c.json({
+          error: 'INVALID_DEVICE_QUANTITY: Mỗi chiếc điện thoại quản lý theo IMEI chỉ có số lượng xuất là 1.',
+          title: 'Lỗi tạo đơn bán hàng'
+        }, 400);
+      }
+
       const deviceIdRaw = body.device_id ?? firstLine?.device_id;
       const deviceId = deviceIdRaw != null ? Number(deviceIdRaw) : undefined;
 
@@ -250,6 +266,35 @@ export function createAdminSalesRoutes(db: D1DatabaseLocal) {
       return c.json({ success: true, message: 'Đã hủy cọc và giải phóng thiết bị thành công' });
     } catch (err: any) {
       return c.json({ error: err.message, title: 'Lỗi hủy đơn đặt cọc' }, 400);
+    }
+  });
+
+  // POST /:id/return - Return delivered order (NT06)
+  router.post('/:id/return', async (c) => {
+    try {
+      const orderId = Number(c.req.param('id'));
+      const body = await c.req.json().catch(() => ({}));
+      const userId = c.get('userId') || 1;
+
+      const returnService = new SalesReturnService(db);
+      const refundAccountId = body.refund_account_id
+        ? Number(body.refund_account_id)
+        : resolveAccountId(undefined, body.payment_method === 'BANK_TRANSFER' ? 'BANK' : 'CASH', 1);
+
+      const result = await returnService.returnOrder({
+        orderId,
+        returnDate: body.return_date || getVietnamTodayStr(),
+        reason: body.reason || 'Khách hàng đổi trả máy',
+        refundAccountId,
+        refundAmount: body.refund_amount != null ? Number(body.refund_amount) : undefined,
+        restockLocation: body.restock_location || 'MAIN_STORE',
+        restockStatus: body.restock_status || 'IN_STOCK',
+        userId,
+      });
+
+      return c.json({ ...result, message: 'Đã hoàn tất trả hàng và nhập lại máy thành công' });
+    } catch (err: any) {
+      return c.json({ error: err.message, title: 'Lỗi trả hàng sau bán' }, 400);
     }
   });
 
