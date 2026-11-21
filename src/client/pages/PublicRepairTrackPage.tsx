@@ -27,7 +27,11 @@ interface RepairTicketItem {
   fault: string;
 }
 
-export const PublicRepairTrackPage: React.FC = () => {
+interface PublicRepairTrackPageProps {
+  onNavigate?: (screenId: string) => void;
+}
+
+export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ onNavigate }) => {
   // Method: 'PHONE' (default) or 'TOKEN' (supplementary)
   const [lookupMethod, setLookupMethod] = useState<'PHONE' | 'TOKEN'>('PHONE');
 
@@ -559,6 +563,30 @@ export const PublicRepairTrackPage: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* Customer Portal Footer */}
+      <footer className="mt-12 pt-6 border-t border-slate-200/80 text-center text-xs text-slate-500 space-y-3">
+        <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium">
+          <button
+            type="button"
+            onClick={() => onNavigate ? onNavigate('chinh-sach') : (window.location.href = '/chinh-sach')}
+            className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
+          >
+            Chính sách bán hàng & bảo hành
+          </button>
+          <span className="text-slate-300">•</span>
+          <button
+            type="button"
+            onClick={() => onNavigate ? onNavigate('track-warranty') : (window.location.href = '/track')}
+            className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
+          >
+            Tra cứu bảo hành điện tử
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-400">
+          © {new Date().getFullYear()} TKC Tech • Cửa hàng điện thoại & Dịch vụ sửa chữa uy tín
+        </p>
+      </footer>
     </div>
   );
 };

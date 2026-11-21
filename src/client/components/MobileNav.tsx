@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, ShoppingCart, Wrench, Package, MoreHorizontal, ShieldCheck, Users, BarChart3, Settings, Search, X } from 'lucide-react';
+import { LayoutDashboard, ShoppingCart, Wrench, Package, MoreHorizontal, ShieldCheck, Users, BarChart3, Settings, Search, X, FileText } from 'lucide-react';
 
 interface MobileNavProps {
   activeScreen: string;
@@ -12,10 +12,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
 
   if (!isAdmin) {
     return (
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-4 py-2 flex justify-around shadow-lg z-50">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-2 py-1.5 flex justify-around shadow-lg z-50">
         <button
           onClick={() => onSelectScreen('track-warranty')}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-lg text-xs font-medium min-h-[48px] cursor-pointer ${
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-lg text-xs font-medium min-h-[48px] cursor-pointer ${
             activeScreen === 'track-warranty' ? 'text-blue-600 font-bold' : 'text-slate-600'
           }`}
         >
@@ -24,7 +24,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
         </button>
         <button
           onClick={() => onSelectScreen('track-repair')}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-lg text-xs font-medium min-h-[48px] cursor-pointer ${
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-lg text-xs font-medium min-h-[48px] cursor-pointer ${
             activeScreen === 'track-repair' ? 'text-blue-600 font-bold' : 'text-slate-600'
           }`}
         >
@@ -32,8 +32,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
           Tiến độ sửa
         </button>
         <button
+          onClick={() => onSelectScreen('chinh-sach')}
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-lg text-xs font-medium min-h-[48px] cursor-pointer ${
+            activeScreen === 'chinh-sach' ? 'text-blue-600 font-bold' : 'text-slate-600'
+          }`}
+        >
+          <FileText className="w-5 h-5 mb-1" />
+          Chính sách
+        </button>
+        <button
           onClick={() => onSelectScreen('login')}
-          className={`flex flex-col items-center justify-center py-1 px-3 rounded-lg text-xs font-medium min-h-[48px] cursor-pointer ${
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-lg text-xs font-medium min-h-[48px] cursor-pointer ${
             activeScreen === 'login' ? 'text-blue-600 font-bold' : 'text-slate-600'
           }`}
         >
@@ -59,6 +68,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
     { id: 'settings', label: 'Cài đặt & Nhật ký', icon: Settings },
     { id: 'track-warranty', label: 'Cổng tra bảo hành (Khách)', icon: Search },
     { id: 'track-repair', label: 'Cổng theo dõi sửa (Khách)', icon: Search },
+    { id: 'chinh-sach', label: 'Chính sách bán & BH (Khách)', icon: FileText },
   ];
 
   return (

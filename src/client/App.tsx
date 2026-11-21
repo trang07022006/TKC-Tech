@@ -8,16 +8,17 @@ import { setToken, clearAuth, getCurrentUser, getToken, authApi } from './api';
 // Screens
 import { PublicWarrantyTrackPage } from './pages/PublicWarrantyTrackPage';
 import { PublicRepairTrackPage } from './pages/PublicRepairTrackPage';
+import { PublicPolicyPage } from './pages/PublicPolicyPage';
 import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { BackupRecoveryPage } from './pages/BackupRecoveryPage';
-import { InventoryPage } from './pages/InventoryPage';
-import { SalesPage } from './pages/SalesPage';
-import { RepairsPage } from './pages/RepairsPage';
-import { WarrantiesPage } from './pages/WarrantiesPage';
-import { PartnersPage } from './pages/PartnersPage';
-import { FinanceReportsPage } from './pages/FinanceReportsPage';
-import { SettingsPage } from './pages/SettingsPage';
+const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(module => ({ default: module.DashboardPage })));
+const BackupRecoveryPage = React.lazy(() => import('./pages/BackupRecoveryPage').then(module => ({ default: module.BackupRecoveryPage })));
+const InventoryPage = React.lazy(() => import('./pages/InventoryPage').then(module => ({ default: module.InventoryPage })));
+const SalesPage = React.lazy(() => import('./pages/SalesPage').then(module => ({ default: module.SalesPage })));
+const RepairsPage = React.lazy(() => import('./pages/RepairsPage').then(module => ({ default: module.RepairsPage })));
+const WarrantiesPage = React.lazy(() => import('./pages/WarrantiesPage').then(module => ({ default: module.WarrantiesPage })));
+const PartnersPage = React.lazy(() => import('./pages/PartnersPage').then(module => ({ default: module.PartnersPage })));
+const FinanceReportsPage = React.lazy(() => import('./pages/FinanceReportsPage').then(module => ({ default: module.FinanceReportsPage })));
+const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(module => ({ default: module.SettingsPage })));
 
 export interface UserSession {
   id: number;
@@ -37,6 +38,7 @@ export const App: React.FC = () => {
   // Navigation State — unauthenticated users land on login (or public tracking if path matches)
   const [activeScreen, setActiveScreen] = useState<string>(() => {
     const path = window.location.pathname;
+    if (path === '/chinh-sach' || path.startsWith('/chinh-sach')) return 'chinh-sach';
     if (path.startsWith('/track/repair')) return 'track-repair';
     if (path.startsWith('/track')) return 'track-warranty';
     return getToken() ? 'warranties' : 'login';
@@ -83,9 +85,24 @@ export const App: React.FC = () => {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
+    const handlePopState = () => {
+      const path = window.location.pathname;
+      if (path === '/chinh-sach' || path.startsWith('/chinh-sach')) {
+        setActiveScreen('chinh-sach');
+      } else if (path.startsWith('/track/repair')) {
+        setActiveScreen('track-repair');
+      } else if (path.startsWith('/track')) {
+        setActiveScreen('track-warranty');
+      } else if (path === '/login') {
+        setActiveScreen('login');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('popstate', handlePopState);
     };
   }, []);
 
@@ -127,7 +144,15 @@ export const App: React.FC = () => {
     ];
     if (!currentUser && adminScreens.includes(screenId)) {
       setActiveScreen('login');
+      window.history.pushState({}, '', '/login');
       return;
+    }
+    if (screenId === 'chinh-sach') {
+      window.history.pushState({}, '', '/chinh-sach');
+    } else if (screenId === 'track-warranty') {
+      window.history.pushState({}, '', '/track');
+    } else if (screenId === 'track-repair') {
+      window.history.pushState({}, '', '/track/repair');
     }
     setActiveScreen(screenId);
   };
@@ -152,6 +177,8 @@ export const App: React.FC = () => {
         return 'Sao lưu & Dữ liệu';
       case 'settings':
         return 'Cài đặt';
+      case 'chinh-sach':
+        return 'Chính sách bán hàng & bảo hành';
       case 'track-warranty':
         return 'Tra cứu bảo hành';
       case 'track-repair':
@@ -209,17 +236,24 @@ export const App: React.FC = () => {
 
   // Standalone Views for unauthenticated visitors (No Sidebar, No Admin Top Navbar)
   if (!currentUser) {
+    if (activeScreen === 'chinh-sach') {
+      return (
+        <div className="min-h-screen bg-[#f0f2f5]">
+          <PublicPolicyPage onNavigate={handleSelectScreen} />
+        </div>
+      );
+    }
     if (activeScreen === 'track-warranty') {
       return (
-        <div className="min-h-screen bg-[#f5f5f7]">
-          <PublicWarrantyTrackPage />
+        <div className="min-h-screen bg-[#f0f2f5]">
+          <PublicWarrantyTrackPage onNavigate={handleSelectScreen} />
         </div>
       );
     }
     if (activeScreen === 'track-repair') {
       return (
-        <div className="min-h-screen bg-[#f5f5f7]">
-          <PublicRepairTrackPage />
+        <div className="min-h-screen bg-[#f0f2f5]">
+          <PublicRepairTrackPage onNavigate={handleSelectScreen} />
         </div>
       );
     }
@@ -227,6 +261,15 @@ export const App: React.FC = () => {
       <LoginPage
         onLoginSuccess={(user, token) => handleLoginSuccess(user, token)}
       />
+    );
+  }
+
+  // Standalone customer policy view (also clean view if admin visits directly)
+  if (activeScreen === 'chinh-sach') {
+    return (
+      <div className="min-h-screen bg-[#f0f2f5]">
+        <PublicPolicyPage onNavigate={handleSelectScreen} isAdminViewing={true} />
+      </div>
     );
   }
 
@@ -268,7 +311,7 @@ export const App: React.FC = () => {
         />
 
         <main className="flex-1 w-full min-w-0 p-4 md:p-6 lg:p-8 pb-24 md:pb-8 overflow-y-auto flex flex-col">
-          {renderScreen()}
+          <React.Suspense fallback={<p role="status">Đang tải màn hình…</p>}>{renderScreen()}</React.Suspense>
         </main>
       </div>
 

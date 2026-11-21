@@ -2,7 +2,44 @@
 
 Mốc bàn giao 21/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Xóa Bỏ Hoàn Toàn Khoảng Trắng & Cân Đối Layout Toàn Bộ 7 Màn Hình ngày 21/11/2026
+## Mốc mới nhất · Triển Khai Trang Công Khai "Chính Sách Bán Điện Thoại & Bảo Hành" (/chinh-sach) ngày 21/11/2026
+
+- **Ngày / người thực hiện:** 21/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Triển khai trang công khai `/chinh-sach` ("Chính sách bán điện thoại và bảo hành") cho khách hàng đọc trước khi mua và tra cứu khi cần bảo hành. Khách mở trực tiếp hoặc tải lại trang không cần đăng nhập, giao diện độc lập không lộ thanh quản trị; tích hợp liên kết ở chân trang cổng khách, gần ô tra cứu bảo hành, sidebar và mobile nav / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/chinh-sach-ban-hang-bao-hanh`
+- **Các thành phần cụ thể đã triển khai:**
+  1. **Định tuyến công khai không cần đăng nhập**:
+     - Định tuyến `/chinh-sach` tại `src/client/App.tsx` hỗ trợ cả direct URL, reload F5 và history `popstate`.
+     - Hiển thị giao diện thuần khách hàng (standalone customer view), hoàn toàn ẩn thanh sidebar và top navbar quản trị của nhân viên.
+  2. **Nội dung chính sách & cấu trúc công thái học (`src/client/pages/PublicPolicyPage.tsx`)**:
+     - *Dung lượng mã nguồn*: 420 dòng (tuân thủ nghiêm ngặt giới hạn dưới 500 dòng của quy trình TKC Tech).
+     - *Hero Section*: Icon iPhone wireframe mặt trước + cụm 3 camera mặt sau bằng SVG tinh tế, nút nhảy nhanh neo `#bang-thoi-han`.
+     - *Mục A (Cam kết giao máy đúng mô tả)*: Kiểm tra máy trước thanh toán, ghi rõ 8 trường thông tin (tên máy, dung lượng, IMEI/sê-ri, ngoại hình, tình trạng hiển thị/cảm ứng, lỗi đã biết, linh kiện đã thay, phụ kiện thực giao; hộp trùng IMEI đối với máy like new nguyên hộp). Nếu sai lệch: hoàn tiền, đổi máy đúng mô tả hoặc giải pháp thống nhất. Áp dụng cho cả máy thanh lý & máy cũ giá giảm.
+     - *Mục B (Bảng thời hạn 3 cột)*:
+       - Máy cũ: Bao test 7 ngày | Bảo hành 6 tháng tại TKC Tech (khách chọn giá giảm không lấy gói 6 tháng vẫn được bao test 7 ngày).
+       - Máy dựng theo yêu cầu: Bao test 7 ngày | Bảo hành 1 tháng tại TKC Tech theo hạng mục ghi trên phiếu.
+       - Máy dựng thanh lý theo hiện trạng: Test theo thỏa thuận trên phiếu | Không kèm gói bảo hành TKC Tech (không mặc định 7 ngày).
+       - Máy mới & Like new nguyên hộp: Xác nhận theo từng máy | Ghi rõ thời hạn, phạm vi và đơn vị tiếp nhận bảo hành của chính máy đó.
+       - *Thiết kế responsive*: Tích hợp đồng thời bảng 3 cột cho Desktop và thẻ tóm tắt dọc cho Mobile (màn hình hẹp ~375px đọc thoải mái, không cần cuộn ngang).
+     - *Khung lưu ý đặc biệt về hiển thị màn hình*:
+       - Làm rõ: Sọc màn hình, đốm đen, chảy mực hoặc lỗi hiển thị phát sinh sau khi bàn giao (ví dụ ngày thứ 3) nằm **ngoài phạm vi bao test và bảo hành** của TKC Tech (kể cả tem còn nguyên và không rơi vỡ/vào nước); cửa hàng chỉ hỗ trợ sửa có tính phí theo thỏa thuận riêng.
+       - Ngược lại, nếu máy đã có sọc lúc giao nhưng phiếu bán ghi nhận màn hình bình thường: xử lý theo **cam kết giao đúng mô tả** (hoàn tiền, đổi máy).
+     - *Mục C, D, E, F, G*: Đặt máy & dựng máy; xử lý lỗi bao test (tiếp nhận máy, đối chiếu phiếu, không hiểu là đổi trả vô điều kiện); từ chối bảo hành khi rách tem/rơi vỡ/vào nước; hỗ trợ sửa chữa ngoài bảo hành (tính phí minh bạch, không cam kết tỷ lệ giảm cố định); cách yêu cầu hỗ trợ (thời gian làm bảo hành không tính vào thời hạn bảo hành).
+     - *Bảo mật thông tin liên hệ*: Tuyệt đối không hardcode số điện thoại demo giả; hướng dẫn khách liên hệ qua hotline/Zalo in trực tiếp trên phiếu bán hàng/biên nhận thực tế.
+     - *CTA chân trang*: Nút dẫn sang "Tra cứu bảo hành" (`/track`) và "Theo dõi sửa chữa" (`/track/repair`).
+  3. **Tích hợp liên kết cổng khách hàng**:
+     - `src/client/pages/PublicWarrantyTrackPage.tsx`: Bổ sung nút liên kết "Xem chính sách bán hàng & bảo hành" ngay dưới form tra cứu số điện thoại và ở chân trang.
+     - `src/client/pages/PublicRepairTrackPage.tsx`: Bổ sung footer điều hướng tới `/chinh-sach`.
+     - `src/client/components/Sidebar.tsx` & `MobileNav.tsx`: Tích hợp menu `Chính sách bán & BH` trong nhóm Cổng Khách Hàng.
+- **Kết quả kiểm thử & nghiệm thu:**
+  - Bộ test mới: `tests/e2e/public_policy_page.test.ts` gồm 9 test cases **đạt 9/9 (100%)**.
+  - Toàn bộ hệ thống: `npm.cmd test` chạy **44/44 test files**, **182/182 tests đạt 100% PASS**.
+  - Đóng gói: `npm.cmd run build` hoàn tất sạch sẽ trong 2.99s, không lỗi TypeScript hay bundle.
+  - Sẵn sàng trả lời trực tiếp 3 câu hỏi nghiệm thu thực tế của cửa hàng.
+
+---
+
+## Mốc trước đó · Xóa Bỏ Hoàn Toàn Khoảng Trắng & Cân Đối Layout Toàn Bộ 7 Màn Hình ngày 21/11/2026
 
 - **Ngày / người thực hiện:** 21/11/2026 / Antigravity Assistant
 - **Việc đang giải quyết / trạng thái:** Xử lý triệt để phản hồi khoảng trắng trên 7 màn hình (`Cài đặt`, `Sao lưu & Dữ liệu`, `Khách hàng`, `Kho hàng`, `Bảo hành`, `Sửa chữa`, `Bán hàng`, `Thu chi & Báo cáo`). Tăng độ tương phản nền canvas chuẩn Apple `#f0f2f5`, bổ sung hệ thống 4 thẻ KPI đồng bộ cho từng phân hệ, lấp đầy khoảng trống đáy màn hình bằng cấu trúc thẻ co giãn tự động `flex-1 min-h-[460px]`/`min-h-[520px]` kèm thanh footer đối soát / **HOÀN THÀNH**.

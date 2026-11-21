@@ -10,6 +10,8 @@ import {
   Layers,
   Clock,
   HelpCircle,
+  FileText,
+  ArrowRight,
 } from 'lucide-react';
 import { formatVietnamDate } from '../../domain/dates';
 
@@ -26,9 +28,21 @@ interface WarrantyItem {
   terms?: string;
 }
 
-export const PublicWarrantyTrackPage: React.FC = () => {
+interface PublicWarrantyTrackPageProps {
+  onNavigate?: (screenId: string) => void;
+}
+
+export const PublicWarrantyTrackPage: React.FC<PublicWarrantyTrackPageProps> = ({ onNavigate }) => {
   // Method: 'PHONE' (default) or 'TOKEN' (supplementary)
   const [lookupMethod, setLookupMethod] = useState<'PHONE' | 'TOKEN'>('PHONE');
+
+  const handleGoToPolicy = () => {
+    if (onNavigate) {
+      onNavigate('chinh-sach');
+    } else {
+      window.location.href = '/chinh-sach';
+    }
+  };
 
   // Input states
   const [phoneInput, setPhoneInput] = useState('');
@@ -275,6 +289,19 @@ export const PublicWarrantyTrackPage: React.FC = () => {
         )}
       </div>
 
+      {/* Policy Link Near Search Form */}
+      <div className="flex items-center justify-center -mt-2 mb-6">
+        <button
+          type="button"
+          onClick={handleGoToPolicy}
+          className="inline-flex items-center space-x-2 px-4 py-2 rounded-full bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 hover:text-[#0071e3] border border-slate-200/90 shadow-2xs transition-all cursor-pointer group"
+        >
+          <FileText className="w-3.5 h-3.5 text-blue-600 group-hover:scale-110 transition-transform" />
+          <span>Chính sách bán hàng & bảo hành tại TKC Tech</span>
+          <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
+        </button>
+      </div>
+
       {/* Error Notice */}
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start space-x-3 mb-6 animate-in fade-in">
@@ -434,6 +461,30 @@ export const PublicWarrantyTrackPage: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* Customer Portal Footer */}
+      <footer className="mt-12 pt-6 border-t border-slate-200/80 text-center text-xs text-slate-500 space-y-3">
+        <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium">
+          <button
+            type="button"
+            onClick={handleGoToPolicy}
+            className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
+          >
+            Chính sách bán hàng & bảo hành
+          </button>
+          <span className="text-slate-300">•</span>
+          <button
+            type="button"
+            onClick={() => onNavigate ? onNavigate('track-repair') : (window.location.href = '/track/repair')}
+            className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
+          >
+            Theo dõi tiến độ sửa chữa
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-400">
+          © {new Date().getFullYear()} TKC Tech • Giao đúng mô tả — Bao test rõ ràng — Bảo hành minh bạch
+        </p>
+      </footer>
     </div>
   );
 };

@@ -44,6 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const publicMenuItems = [
     { id: 'track-warranty', label: 'Tra cứu bảo hành' },
     { id: 'track-repair', label: 'Theo dõi sửa chữa' },
+    { id: 'chinh-sach', label: 'Chính sách bán & BH' },
   ];
 
   return (
