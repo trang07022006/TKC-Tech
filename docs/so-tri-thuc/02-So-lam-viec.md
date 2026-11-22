@@ -2,7 +2,33 @@
 
 Mốc bàn giao 22/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Thiết Kế Lại Trang Công Khai Chính Sách Bán Máy & Bảo Hành (/chinh-sach) Chuẩn Mockup Studio ngày 22/11/2026
+## Mốc mới nhất · Tinh Gọn Khoảng Trắng, Trải Rộng Khung Hình & Hiển Thị Đầy Đủ Không Cần Cuộn Trang (/chinh-sach) ngày 22/11/2026
+
+- **Ngày / người thực hiện:** 22/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Xóa bỏ khoảng trắng thừa 2 bên sườn và nén gọn chiều cao theo phản hồi người dùng (`xóa khoảng trắng làm cho nó gọn hơn không phải cuộn mà đầy đủ nội dung`). Mở rộng khung layout lên `max-w-[1440px]`, nén padding banner và 4 thẻ thời hạn, xử lý triệt để viền hộp ảnh iPhone studio thành định dạng PNG trong suốt 100%, giúp toàn bộ Header, Banner, 4 Thẻ và Khung Lưu Ý Màn Hình nằm gọn trong màn hình đầu tiên không cần cuộn / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/redesign-policy-page`
+- **Các giải pháp cụ thể đã triển khai:**
+  1. **Mở rộng khung trải ngang, xóa bỏ khoảng trắng thừa 2 bên sườn**:
+     - Nâng cấp container từ `max-w-6xl` (1152px gây thụt lề lớn trên màn hình rộng) lên `w-full max-w-[1440px]`, giúp bố cục hòa nhập hoàn hảo với không gian màn hình lớn.
+  2. **Nén chiều cao công thái học (Xem đầy đủ nội dung không cần cuộn)**:
+     - Giảm đệm dọc tổng thể từ `py-6 space-y-8` xuống `py-3 space-y-3.5`.
+     - Banner Hero xanh lục đậm được nén từ `p-12` xuống `p-5 lg:px-7 lg:py-5`, tiêu đề nén thành `text-2xl sm:text-[32px]`, ảnh điện thoại cao vừa vặn `h-28 sm:h-36 lg:h-40`.
+     - 4 thẻ thời hạn được nén đệm từ `p-6` xuống `p-3.5 sm:p-4`, số tháng cỡ `text-2xl sm:text-[26px]`, dòng bao test và bảo hành tinh gọn, đường viền chân thẻ thanh lịch.
+     - Khung cảnh báo màn hình nén đệm `p-3 sm:p-4` hiển thị ngay sát dưới 4 thẻ.
+     - Tổng chiều cao của cụm nội dung chính chỉ ~550px, hiển thị trọn vẹn 100% trên màn hình desktop (viewport 850-900px) mà không cần phải cuộn chuột.
+  3. **Khử hoàn toàn viền hộp ảnh iPhone studio**:
+     - Tinh chỉnh thuật toán trích xuất ảnh bằng C# Graphics, khử sạch 100% các viền kem thừa ngoài biên và phủ trong suốt alpha = 0 cho 4 góc và vùng ngoài điện thoại, giúp ảnh iPhone studio đặt chìm hoàn toàn vào nền banner xanh `#143324` không còn bất kỳ đường viền hộp nào.
+  4. **Các khối Accordion & CTA đáy tinh tế**:
+     - Nén chiều cao nút accordion xuống `min-h-[42px]`, giữ nguyên vẹn 100% nội dung pháp lý và cam kết cửa hàng.
+- **Kết quả kiểm thử & nghiệm thu:**
+  - `src/client/pages/PublicPolicyPage.tsx` đạt chính xác 440 dòng (dưới ngưỡng 500 dòng).
+  - Kiểm thử `tests/e2e/public_policy_page.test.ts`: **9/9 test cases PASS (100%)**.
+  - Toàn bộ test suite: `npm.cmd test` đạt **45/45 test files**, **186/186 tests PASS**.
+  - Đóng gói: `npm.cmd run build` hoàn tất xuất sắc trong 3.16s, 0 lỗi TypeScript.
+
+---
+
+## Mốc trước đó · Thiết Kế Lại Trang Công Khai Chính Sách Bán Máy & Bảo Hành (/chinh-sach) Chuẩn Mockup Studio ngày 22/11/2026
 
 - **Ngày / người thực hiện:** 22/11/2026 / Antigravity Assistant
 - **Việc đang giải quyết / trạng thái:** Thiết kế lại toàn diện trang công khai `/chinh-sach` ("Chính sách bán máy và bảo hành") của website TKC Tech theo đúng 100% bố cục và thẩm mỹ từ bản thiết kế mẫu: canvas nền ngà `#FAF5EF`, banner xanh lục đậm `#143324` với hình ảnh iPhone studio, hệ thống 4 thẻ thời hạn responsive (Desktop 4 cột, Tablet 2 cột, Mobile 1 cột), khung cảnh báo hiển thị màn hình vàng nhạt `#FFF6DB`, và 6 mục chi tiết dạng accordion có vạch ngăn icon tinh tế / **HOÀN THÀNH**.
