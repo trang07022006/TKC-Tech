@@ -27,7 +27,7 @@ describe('Public Sales & Warranty Policy Page (/chinh-sach)', () => {
 
   it('3. Section A: Cam kết giao máy đúng mô tả', () => {
     const content = fs.readFileSync(policyPagePath, 'utf-8');
-    expect(content).toContain('Cam Kết Giao Máy Đúng Mô Tả');
+    expect(content.toLowerCase()).toContain('cam kết giao đúng mô tả');
     expect(content).toContain('đúng chiếc máy và đúng tình trạng đã mô tả');
     expect(content).toContain('đối chiếu với phiếu bán');
     expect(content).toContain('Tên máy');
@@ -44,14 +44,14 @@ describe('Public Sales & Warranty Policy Page (/chinh-sach)', () => {
 
   it('4. Section B: Bảng bao test và bảo hành theo 4 loại máy', () => {
     const content = fs.readFileSync(policyPagePath, 'utf-8');
-    expect(content).toContain('Bao Test Và Bảo Hành Theo Từng Loại Máy');
+    expect(content).toContain('Thời hạn theo loại máy');
     expect(content).toContain('bang-thoi-han');
 
     // 4 machine categories
     expect(content).toContain('Máy cũ');
     expect(content).toContain('Máy dựng theo yêu cầu');
-    expect(content).toContain('Máy dựng thanh lý theo hiện trạng');
-    expect(content).toContain('Máy mới và máy like new nguyên hộp');
+    expect(content).toContain('Máy thanh lý');
+    expect(content).toContain('Máy mới & like new nguyên hộp');
 
     // Machine 1: Máy cũ 7 ngày bao test, 6 tháng BH, mua giá giảm vẫn được test 7 ngày
     expect(content).toContain('6 tháng tại TKC Tech');
@@ -60,7 +60,7 @@ describe('Public Sales & Warranty Policy Page (/chinh-sach)', () => {
     // Machine 2: Máy dựng theo yêu cầu 7 ngày test, 1 tháng BH
     expect(content).toContain('1 tháng tại TKC Tech');
 
-    // Machine 3: Máy dựng thanh lý theo hiện trạng
+    // Machine 3: Máy thanh lý (dựng thanh lý theo hiện trạng)
     expect(content).toContain('Thời hạn và chức năng được test do hai bên thống nhất');
     expect(content).toContain('Không mặc định nhóm này có 7 ngày bao test');
 
@@ -69,14 +69,13 @@ describe('Public Sales & Warranty Policy Page (/chinh-sach)', () => {
     expect(content).toContain('Phiếu bán ghi thời hạn, phạm vi và đơn vị tiếp nhận bảo hành của chính chiếc máy đó');
     expect(content).toContain('Không tự đặt một thời hạn chung hoặc mặc định tất cả đều có bảo hành hãng');
 
-    // Responsive: Table for desktop and card-based for mobile
-    expect(content).toContain('hidden md:block');
-    expect(content).toContain('md:hidden');
+    // Responsive: 4 cards grid (Desktop: 4 cols, Tablet: 2 cols, Mobile: 1 col)
+    expect(content).toContain('grid-cols-1 md:grid-cols-2 lg:grid-cols-4');
   });
 
   it('5. Highlight Frame: Lưu ý về hiển thị màn hình phân biệt 2 tình huống cụ thể', () => {
     const content = fs.readFileSync(policyPagePath, 'utf-8');
-    expect(content).toContain('Lưu Ý Về Hiển Thị Màn Hình');
+    expect(content.toLowerCase()).toContain('lưu ý về hiển thị màn hình');
 
     // Tình huống 1: Lỗi mới phát sinh sau giao (ngày thứ 3 xuất hiện sọc)
     expect(content).toContain('sọc màn, đốm, chảy mực hoặc mất hình');
@@ -97,35 +96,35 @@ describe('Public Sales & Warranty Policy Page (/chinh-sach)', () => {
     const content = fs.readFileSync(policyPagePath, 'utf-8');
     
     // C: Đặt máy dựng máy
-    expect(content).toContain('Đặt Máy Và Dựng Máy Theo Yêu Cầu');
+    expect(content.toLowerCase()).toContain('đặt máy và dựng máy theo yêu cầu');
     expect(content).toContain('nhận được sự đồng ý của khách trước khi tiếp tục');
 
     // D: Phát sinh lỗi bao test
-    expect(content).toContain('Khi Máy Phát Sinh Lỗi Trong Thời Gian Bao Test');
+    expect(content.toLowerCase()).toContain('khi máy phát sinh lỗi trong thời gian bao test');
     expect(content).toContain('Không diễn giải “bao test” thành cam kết đổi trả vô điều kiện');
 
     // E: Tem rách, rơi vỡ, vào nước
-    expect(content).toContain('Tem Bảo Hành, Rơi Vỡ Và Vào Nước');
+    expect(content.toLowerCase()).toContain('tem bảo hành, rơi vỡ và vào nước');
     expect(content).toContain('giải thích cho khách căn cứ từ chối bảo hành');
     expect(content).toContain('rơi, va đập hoặc chất lỏng xâm nhập');
 
     // F: Sửa chữa ngoài bảo hành
-    expect(content).toContain('Hỗ Trợ Sửa Chữa Ngoài Bảo Hành');
+    expect(content.toLowerCase()).toContain('hỗ trợ sửa chữa ngoài bảo hành');
     expect(content).toContain('thỏa thuận riêng với từng khách và từng lỗi');
     expect(content).toContain('Không tự ghi một tỷ lệ giảm hoặc số tiền giảm cố định lên website');
 
     // G: Cách yêu cầu hỗ trợ
-    expect(content).toContain('Cách Yêu Cầu Hỗ Trợ');
+    expect(content.toLowerCase()).toContain('cách yêu cầu hỗ trợ');
     expect(content).toContain('liên hệ qua số điện thoại hay Zalo ghi trên phiếu bán');
     expect(content).toContain('Thời gian thực hiện bảo hành không tính vào thời hạn bảo hành');
     expect(content).not.toContain('0900.000.000'); // Does NOT leak fake demo phone
   });
 
-  it('7. Header features iPhone wireframe & 3-camera icon, quick jump anchor and bottom warranty lookup CTA', () => {
+  it('7. Header features studio iPhone image, quick jump anchor and warranty lookup CTA', () => {
     const content = fs.readFileSync(policyPagePath, 'utf-8');
-    expect(content).toContain('aria-label="Mặt trước iPhone"');
-    expect(content).toContain('aria-label="Mặt sau 3 camera"');
-    expect(content).toContain('Xem thời hạn theo loại máy');
+    expect(content).toContain('policy-iphone-hero.png');
+    expect(content).toContain('Mặt trước iPhone và cụm 3 camera sau');
+    expect(content).toContain('Xem thời hạn ↓');
     expect(content).toContain('Tra cứu bảo hành');
     expect(content).toContain('Theo dõi sửa chữa');
   });

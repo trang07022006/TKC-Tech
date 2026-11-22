@@ -238,7 +238,7 @@ export const App: React.FC = () => {
   if (!currentUser) {
     if (activeScreen === 'chinh-sach') {
       return (
-        <div className="min-h-screen bg-[#f0f2f5]">
+        <div className="min-h-screen bg-[#FAF5EF]">
           <PublicPolicyPage onNavigate={handleSelectScreen} />
         </div>
       );
@@ -267,7 +267,7 @@ export const App: React.FC = () => {
   // Standalone customer policy view (also clean view if admin visits directly)
   if (activeScreen === 'chinh-sach') {
     return (
-      <div className="min-h-screen bg-[#f0f2f5]">
+      <div className="min-h-screen bg-[#FAF5EF]">
         <PublicPolicyPage onNavigate={handleSelectScreen} isAdminViewing={true} />
       </div>
     );

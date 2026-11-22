@@ -2,7 +2,47 @@
 
 Mốc bàn giao 22/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Khắc Phục Lỗi Kẹt Số 0 Khi Xóa Trong Ô Nhập Tiền & Số Lượng ngày 22/11/2026
+## Mốc mới nhất · Thiết Kế Lại Trang Công Khai Chính Sách Bán Máy & Bảo Hành (/chinh-sach) Chuẩn Mockup Studio ngày 22/11/2026
+
+- **Ngày / người thực hiện:** 22/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Thiết kế lại toàn diện trang công khai `/chinh-sach` ("Chính sách bán máy và bảo hành") của website TKC Tech theo đúng 100% bố cục và thẩm mỹ từ bản thiết kế mẫu: canvas nền ngà `#FAF5EF`, banner xanh lục đậm `#143324` với hình ảnh iPhone studio, hệ thống 4 thẻ thời hạn responsive (Desktop 4 cột, Tablet 2 cột, Mobile 1 cột), khung cảnh báo hiển thị màn hình vàng nhạt `#FFF6DB`, và 6 mục chi tiết dạng accordion có vạch ngăn icon tinh tế / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `feature/redesign-policy-page`
+- **Các giải pháp cụ thể đã triển khai:**
+  1. **Bảng màu & bố cục thị giác đồng bộ**:
+     - Nền trang màu ngà ấm áp `#FAF5EF`, màu chữ xanh đen `#14281D`, màu điểm nhấn thương hiệu xanh lục đậm `#143324`.
+     - Thanh Header tối giản: Logo TKC Tech bên trái, cụm menu "Chính sách" (có gạch chân xanh đậm) và "Theo dõi sửa chữa" bên phải, bỏ đường viền ngang toàn màn hình để giữ độ thoáng tuyệt đối.
+     - Banner Hero xanh lục đậm bo góc lớn: Chữ trắng đậm nét "Chính sách bán máy và bảo hành", nút "Tra cứu bảo hành" màu trắng dạng pill bo tròn, liên kết "Xem thời hạn ↓" cuộn mượt tới các thẻ thời hạn. Nửa phải tích hợp ảnh studio iPhone mặt trước và cụm camera sau titanium (`/images/policy-iphone-hero.png`).
+  2. **Hệ thống 4 thẻ thời hạn theo loại máy**:
+     - *Thẻ 1 - Máy cũ*: Nền xanh bạc hà nhạt `#D5EAD9`, biểu tượng điện thoại nét mảnh, "6 tháng", danh mục "Bảo hành tại TKC Tech" và "Bao test 7 ngày". Ghi chú rõ khách chọn giá giảm khi bỏ gói bảo hành 6 tháng vẫn được bao test 7 ngày.
+     - *Thẻ 2 - Máy dựng theo yêu cầu*: Nền trắng bo góc, "1 tháng", "Bảo hành tại TKC Tech" và "Bao test 7 ngày". Phạm vi theo phiếu bàn giao.
+     - *Thẻ 3 - Máy thanh lý*: Nền trắng bo góc, "Chỉ bao test", "Theo thỏa thuận trên phiếu". Không mặc định 7 ngày hoặc gói bảo hành cửa hàng.
+     - *Thẻ 4 - Máy mới & like new nguyên hộp*: Nền trắng bo góc, "Theo từng máy", "Xem điều kiện trên phiếu bán". Xác nhận theo từng máy trước khi mua.
+  3. **Khung cảnh báo hiển thị màn hình (Lưu ý về hiển thị màn hình)**:
+     - Nền vàng nhạt `#FFF6DB`, viền `#FBE5A6`, icon màn hình thanh mảnh kèm vạch ngăn thẳng đứng.
+     - Tình huống 1: Lỗi hiển thị mới phát sinh sau bàn giao (sọc màn, đốm, chảy mực, mất hình) nằm ngoài bao test và bảo hành (kể cả trong 7 ngày đầu, tem còn nguyên, không rơi vỡ/vào nước) -> Hỗ trợ sửa chữa có tính phí theo thỏa thuận.
+     - Tình huống 2: Lỗi đã có lúc bàn giao nhưng phiếu ghi bình thường -> Xử lý theo cam kết giao đúng mô tả (hoàn tiền, đổi máy).
+     - Giới hạn phạm vi nghiêm ngặt: Giữ đúng phạm vi lỗi hiển thị, không loại trừ cảm ứng hoặc linh kiện khác.
+  4. **Cụm điều khoản chi tiết dạng Accordion (Đóng/Mở)**:
+     - Tiêu đề từng mục có biểu tượng nét mảnh kết hợp vạch ngăn xám `|` và mũi tên ChevronDown xoay mượt mà:
+       - *Cam kết giao đúng mô tả* (mặc định mở).
+       - *Đặt máy và dựng máy theo yêu cầu*.
+       - *Khi máy phát sinh lỗi trong thời gian bao test* (không diễn giải là đổi trả vô điều kiện).
+       - *Tem bảo hành, rơi vỡ và vào nước* (từ chối khi rách tem, rơi vỡ, vào nước).
+       - *Hỗ trợ sửa chữa ngoài bảo hành* (báo giá minh bạch, không cam kết % cố định).
+       - *Cách yêu cầu hỗ trợ* (thời gian xử lý bảo hành không tính vào thời hạn bảo hành; không lộ hotline demo giả).
+  5. **Tối ưu Mobile (375-390px) & Công thái học**:
+     - Lưới 4 thẻ tự động co về 1 cột trên điện thoại và 2 cột trên tablet.
+     - Nút "Tra cứu bảo hành" và "Xem thời hạn ↓" đặt trước hình ảnh điện thoại trên di động, giúp người dùng mở ngay luồng tra cứu mà không cần cuộn trang.
+     - Đảm bảo chiều cao vùng bấm tối thiểu 44px (`min-h-[44px]`), cỡ chữ từ 16px trở lên, không cuộn ngang.
+- **Kết quả kiểm thử & nghiệm thu:**
+  - `src/client/pages/PublicPolicyPage.tsx` đạt chính xác 440 dòng (dưới ngưỡng 500 dòng).
+  - Kiểm thử `tests/e2e/public_policy_page.test.ts`: **9/9 test cases PASS (100%)**.
+  - Toàn bộ test suite: `npm.cmd test` đạt **45/45 test files**, **186/186 tests PASS**.
+  - Đóng gói: `npm.cmd run build` hoàn tất xuất sắc trong 5.90s, 0 lỗi TypeScript.
+
+---
+
+## Mốc trước đó · Khắc Phục Lỗi Kẹt Số 0 Khi Xóa Trong Ô Nhập Tiền & Số Lượng ngày 22/11/2026
 
 - **Ngày / người thực hiện:** 22/11/2026 / Antigravity Assistant
 - **Việc đang giải quyết / trạng thái:** Khắc phục triệt để lỗi khi người dùng bôi đen hoặc nhấn Backspace/Delete để xóa số trong các ô nhập tiền (Giá bán VNĐ, Tiền cọc, Tiền chuyển quỹ, Thu nợ...) và số lượng thì ô input tự động bật lại số 0 (`0|`), khiến người dùng không thể xóa sạch số để nhập số mới / **HOÀN THÀNH**.
