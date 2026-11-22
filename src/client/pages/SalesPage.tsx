@@ -27,19 +27,19 @@ export const SalesPage: React.FC = () => {
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState<number | null>(null);
   const [orderType, setOrderType] = useState<'SALE' | 'DEPOSIT'>('SALE');
-  const [salePrice, setSalePrice] = useState<number>(15000000);
-  const [depositAmount, setDepositAmount] = useState<number>(2000000);
+  const [salePrice, setSalePrice] = useState<number | ''>(15000000);
+  const [depositAmount, setDepositAmount] = useState<number | ''>(2000000);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'SPLIT'>('CASH');
-  const [warrantyMonths, setWarrantyMonths] = useState<number>(12);
+  const [warrantyMonths, setWarrantyMonths] = useState<number | ''>(12);
 
   // Trade-in State
   const [tradeInCustomerId, setTradeInCustomerId] = useState<number | null>(null);
   const [tradeInNewDeviceId, setTradeInNewDeviceId] = useState<number | null>(null);
-  const [tradeInNewPrice, setTradeInNewPrice] = useState<number>(20000000);
+  const [tradeInNewPrice, setTradeInNewPrice] = useState<number | ''>(20000000);
   const [tradeInOldBrand, setTradeInOldBrand] = useState('Apple');
   const [tradeInOldModel, setTradeInOldModel] = useState('iPhone 11 64GB');
   const [tradeInOldImei, setTradeInOldImei] = useState('359000000099999');
-  const [tradeInOldValuation, setTradeInOldValuation] = useState<number>(6000000);
+  const [tradeInOldValuation, setTradeInOldValuation] = useState<number | ''>(6000000);
   const [tradeInOldCondition, setTradeInOldCondition] = useState('Máy đẹp 98%, pin 85%');
   const [tradeInPaymentMethod, setTradeInPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
 
@@ -97,22 +97,26 @@ export const SalesPage: React.FC = () => {
 
       const chosenDevice = availableDevices.find((d) => d.id === selectedDeviceId);
 
+      const finalPrice = Number(salePrice) || 0;
+      const finalDeposit = Number(depositAmount) || 0;
+      const finalWarranty = Number(warrantyMonths) || 0;
+
       await salesApi.createOrder({
         customer_id: selectedCustomerId,
         order_type: orderType,
         deliver_immediately: orderType === 'SALE',
-        deposit_amount: orderType === 'DEPOSIT' ? depositAmount : undefined,
+        deposit_amount: orderType === 'DEPOSIT' ? finalDeposit : undefined,
         lines: [
           {
             device_id: selectedDeviceId,
             quantity: 1,
-            unit_price: salePrice,
-            warranty_months: warrantyMonths,
+            unit_price: finalPrice,
+            warranty_months: finalWarranty,
           },
         ],
         payment_method: paymentMethod,
-        cash_amount: paymentMethod === 'CASH' ? (orderType === 'DEPOSIT' ? depositAmount : salePrice) : 0,
-        bank_amount: paymentMethod === 'BANK_TRANSFER' ? (orderType === 'DEPOSIT' ? depositAmount : salePrice) : 0,
+        cash_amount: paymentMethod === 'CASH' ? (orderType === 'DEPOSIT' ? finalDeposit : finalPrice) : 0,
+        bank_amount: paymentMethod === 'BANK_TRANSFER' ? (orderType === 'DEPOSIT' ? finalDeposit : finalPrice) : 0,
         bank_code: paymentMethod === 'BANK_TRANSFER' ? 'VCB' : undefined,
       });
 
@@ -141,18 +145,20 @@ export const SalesPage: React.FC = () => {
         throw new Error('Vui lòng chọn khách hàng và máy bán mới.');
       }
 
-      const customerCash = tradeInPaymentMethod === 'CASH' ? tradeInNewPrice - tradeInOldValuation : 0;
-      const customerBank = tradeInPaymentMethod === 'BANK_TRANSFER' ? tradeInNewPrice - tradeInOldValuation : 0;
+      const finalNewPrice = Number(tradeInNewPrice) || 0;
+      const finalOldVal = Number(tradeInOldValuation) || 0;
+      const customerCash = tradeInPaymentMethod === 'CASH' ? finalNewPrice - finalOldVal : 0;
+      const customerBank = tradeInPaymentMethod === 'BANK_TRANSFER' ? finalNewPrice - finalOldVal : 0;
 
       await salesApi.tradeIn({
         customer_id: tradeInCustomerId,
         new_device_id: tradeInNewDeviceId,
-        sale_price: tradeInNewPrice,
+        sale_price: finalNewPrice,
         old_device: {
           brand: tradeInOldBrand,
           model_name: tradeInOldModel,
           imei: tradeInOldImei,
-          trade_in_value: tradeInOldValuation,
+          trade_in_value: finalOldVal,
           condition_notes: tradeInOldCondition,
         },
         payment_method: tradeInPaymentMethod,
@@ -527,7 +533,9 @@ export const SalesPage: React.FC = () => {
                   <input
                     type="number"
                     value={warrantyMonths}
-                    onChange={(e) => setWarrantyMonths(Number(e.target.value))}
+                    onChange={(e) => setWarrantyMonths(e.target.value === '' ? '' : Number(e.target.value))}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="0"
                     min={0}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-emerald-600"
                   />
@@ -540,7 +548,9 @@ export const SalesPage: React.FC = () => {
                   <input
                     type="number"
                     value={salePrice}
-                    onChange={(e) => setSalePrice(Number(e.target.value))}
+                    onChange={(e) => setSalePrice(e.target.value === '' ? '' : Number(e.target.value))}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="0"
                     step={100000}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-emerald-600"
                   />
@@ -551,7 +561,9 @@ export const SalesPage: React.FC = () => {
                     <input
                       type="number"
                       value={depositAmount}
-                      onChange={(e) => setDepositAmount(Number(e.target.value))}
+                      onChange={(e) => setDepositAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                      onFocus={(e) => e.target.select()}
+                      placeholder="0"
                       step={100000}
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-emerald-600"
                     />
@@ -655,7 +667,9 @@ export const SalesPage: React.FC = () => {
                   <input
                     type="number"
                     value={tradeInNewPrice}
-                    onChange={(e) => setTradeInNewPrice(Number(e.target.value))}
+                    onChange={(e) => setTradeInNewPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="0"
                     step={100000}
                     className="w-36 px-2 py-1 border border-slate-200 rounded-lg text-right font-bold"
                   />
@@ -702,7 +716,9 @@ export const SalesPage: React.FC = () => {
                   <input
                     type="number"
                     value={tradeInOldValuation}
-                    onChange={(e) => setTradeInOldValuation(Number(e.target.value))}
+                    onChange={(e) => setTradeInOldValuation(e.target.value === '' ? '' : Number(e.target.value))}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="0"
                     step={100000}
                     className="w-36 px-2 py-1 border border-indigo-200 rounded-lg text-right font-bold text-indigo-900"
                   />
@@ -724,7 +740,7 @@ export const SalesPage: React.FC = () => {
               <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 flex justify-between items-center text-xs font-bold text-emerald-900">
                 <span>Số tiền khách cần bù thêm:</span>
                 <span className="text-sm font-black text-emerald-700">
-                  {formatVND(Math.max(0, tradeInNewPrice - tradeInOldValuation))}
+                  {formatVND(Math.max(0, (Number(tradeInNewPrice) || 0) - (Number(tradeInOldValuation) || 0)))}
                 </span>
               </div>
 

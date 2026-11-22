@@ -40,13 +40,13 @@ export const FinanceReportsPage: React.FC = () => {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [fromAccountId, setFromAccountId] = useState<number>(1);
   const [toAccountId, setToAccountId] = useState<number>(2);
-  const [transferAmount, setTransferAmount] = useState<number>(5000000);
+  const [transferAmount, setTransferAmount] = useState<number | ''>(5000000);
   const [transferNotes, setTransferNotes] = useState('Chuyển tiền mặt từ két nộp vào ngân hàng');
 
   // Debts State
   const [debts, setDebts] = useState<any[]>([]);
   const [collectPartnerId, setCollectPartnerId] = useState<number | null>(null);
-  const [collectAmount, setCollectAmount] = useState<number>(1000000);
+  const [collectAmount, setCollectAmount] = useState<number | ''>(1000000);
   const [collectDebtType, setCollectDebtType] = useState<'RECEIVABLE' | 'PAYABLE'>('RECEIVABLE');
   const [collectAccountId, setCollectAccountId] = useState<number>(1);
   const [showCollectModal, setShowCollectModal] = useState(false);
@@ -108,14 +108,15 @@ export const FinanceReportsPage: React.FC = () => {
     setErrorMsg(null);
     try {
       if (fromAccountId === toAccountId) throw new Error('Tài khoản nguồn và đích phải khác nhau.');
+      const amount = Number(transferAmount) || 0;
       await financeApi.transferFunds({
         from_account_id: fromAccountId,
         to_account_id: toAccountId,
-        amount: transferAmount,
+        amount: amount,
         notes: transferNotes,
       });
 
-      setSuccessMsg(`Đã chuyển ${formatVND(transferAmount)} giữa 2 tài khoản quỹ thành công (Không ảnh hưởng P&L).`);
+      setSuccessMsg(`Đã chuyển ${formatVND(amount)} giữa 2 tài khoản quỹ thành công (Không ảnh hưởng P&L).`);
       await loadData();
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
@@ -128,16 +129,17 @@ export const FinanceReportsPage: React.FC = () => {
     setErrorMsg(null);
     try {
       if (!collectPartnerId) throw new Error('Vui lòng chọn đối tác.');
+      const amount = Number(collectAmount) || 0;
       await financeApi.collectDebt({
         partner_id: collectPartnerId,
-        amount: collectAmount,
+        amount: amount,
         debt_type: collectDebtType,
         account_id: collectAccountId,
         notes: 'Thanh toán công nợ tại quầy',
       });
 
       setShowCollectModal(false);
-      setSuccessMsg(`Đã ghi nhận thanh toán công nợ ${formatVND(collectAmount)} thành công!`);
+      setSuccessMsg(`Đã ghi nhận thanh toán công nợ ${formatVND(amount)} thành công!`);
       await loadData();
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
@@ -559,7 +561,9 @@ export const FinanceReportsPage: React.FC = () => {
                   type="number"
                   step={100000}
                   value={transferAmount}
-                  onChange={(e) => setTransferAmount(Number(e.target.value))}
+                  onChange={(e) => setTransferAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                  onFocus={(e) => e.target.select()}
+                  placeholder="0"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none"
                 />
               </div>
@@ -765,7 +769,9 @@ export const FinanceReportsPage: React.FC = () => {
                   type="number"
                   step={100000}
                   value={collectAmount}
-                  onChange={(e) => setCollectAmount(Number(e.target.value))}
+                  onChange={(e) => setCollectAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                  onFocus={(e) => e.target.select()}
+                  placeholder="0"
                   className="w-full p-2.5 border border-slate-200 rounded-xl font-bold text-slate-900"
                 />
               </div>

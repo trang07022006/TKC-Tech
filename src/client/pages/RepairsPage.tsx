@@ -30,10 +30,10 @@ export const RepairsPage: React.FC = () => {
 
   // Parts Issue State
   const [selectedPartId, setSelectedPartId] = useState<number | null>(null);
-  const [partQty, setPartQty] = useState(1);
+  const [partQty, setPartQty] = useState<number | ''>(1);
 
   // Deliver State
-  const [deliverFinalAmount, setDeliverFinalAmount] = useState<number>(550000);
+  const [deliverFinalAmount, setDeliverFinalAmount] = useState<number | ''>(550000);
   const [deliverPaymentMethod, setDeliverPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
 
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -103,13 +103,14 @@ export const RepairsPage: React.FC = () => {
     if (!partsTicket || !selectedPartId) return;
     setErrorMsg(null);
     try {
+      const qty = Number(partQty) || 0;
       await repairApi.issueParts({
         ticket_id: partsTicket.id,
         item_id: selectedPartId,
-        quantity: partQty,
+        quantity: qty,
       });
       setShowPartsModal(false);
-      setSuccessMsg(`Đã xuất ${partQty} linh kiện từ kho cho phiếu ${partsTicket.ticket_code}.`);
+      setSuccessMsg(`Đã xuất ${qty} linh kiện từ kho cho phiếu ${partsTicket.ticket_code}.`);
       await loadData();
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
@@ -121,11 +122,12 @@ export const RepairsPage: React.FC = () => {
     if (!deliverTicket) return;
     setErrorMsg(null);
     try {
+      const finalAmt = Number(deliverFinalAmount) || 0;
       await repairApi.deliverRepair(deliverTicket.id, {
-        final_amount: deliverFinalAmount,
+        final_amount: finalAmt,
         payment_method: deliverPaymentMethod,
-        cash_amount: deliverPaymentMethod === 'CASH' ? deliverFinalAmount : 0,
-        bank_amount: deliverPaymentMethod === 'BANK_TRANSFER' ? deliverFinalAmount : 0,
+        cash_amount: deliverPaymentMethod === 'CASH' ? finalAmt : 0,
+        bank_amount: deliverPaymentMethod === 'BANK_TRANSFER' ? finalAmt : 0,
         warranty_months: 3,
       });
       setShowDeliverModal(false);
@@ -513,7 +515,9 @@ export const RepairsPage: React.FC = () => {
                   type="number"
                   min={1}
                   value={partQty}
-                  onChange={(e) => setPartQty(Number(e.target.value))}
+                  onChange={(e) => setPartQty(e.target.value === '' ? '' : Number(e.target.value))}
+                  onFocus={(e) => e.target.select()}
+                  placeholder="0"
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-indigo-600"
                 />
               </div>
@@ -572,7 +576,9 @@ export const RepairsPage: React.FC = () => {
                 <input
                   type="number"
                   value={deliverFinalAmount}
-                  onChange={(e) => setDeliverFinalAmount(Number(e.target.value))}
+                  onChange={(e) => setDeliverFinalAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                  onFocus={(e) => e.target.select()}
+                  placeholder="0"
                   step={50000}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-emerald-600 font-bold text-slate-900"
                 />

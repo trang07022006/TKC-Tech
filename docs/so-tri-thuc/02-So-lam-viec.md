@@ -1,8 +1,37 @@
 # TKC Tech | Sổ làm việc và bàn giao
 
-Mốc bàn giao 21/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
+Mốc bàn giao 22/11/2026. Đọc [sổ quyết định](01-So-quyet-dinh.md) trước khi thay đổi quy trình cửa hàng. Các đường dẫn mã nguồn dưới đây tính từ thư mục ứng dụng chính.
 
-## Mốc mới nhất · Triển Khai Trang Công Khai "Chính Sách Bán Điện Thoại & Bảo Hành" (/chinh-sach) ngày 21/11/2026
+## Mốc mới nhất · Khắc Phục Lỗi Kẹt Số 0 Khi Xóa Trong Ô Nhập Tiền & Số Lượng ngày 22/11/2026
+
+- **Ngày / người thực hiện:** 22/11/2026 / Antigravity Assistant
+- **Việc đang giải quyết / trạng thái:** Khắc phục triệt để lỗi khi người dùng bôi đen hoặc nhấn Backspace/Delete để xóa số trong các ô nhập tiền (Giá bán VNĐ, Tiền cọc, Tiền chuyển quỹ, Thu nợ...) và số lượng thì ô input tự động bật lại số 0 (`0|`), khiến người dùng không thể xóa sạch số để nhập số mới / **HOÀN THÀNH**.
+- **Thư mục làm việc / nhánh / commit:** `C:/Users/lletr/Downloads/TKC tech/` / nhánh `fix/number-input-clean-delete`
+- **Nguyên nhân cốt lõi:**
+  - Logic cũ sử dụng `Number(e.target.value)` trực tiếp trong sự kiện `onChange`. Khi người dùng xóa hết các ký tự, `e.target.value` là chuỗi rỗng `""`. Trong JavaScript, `Number("") === 0`.
+  - Do đó, state bị ép gán về `0`, và React re-render `<input value={val} />` với `value={0}`, lập tức đưa số 0 quay trở lại ô nhập.
+- **Các giải pháp đã triển khai trên toàn bộ 4 màn hình nghiệp vụ:**
+  1. **Cho phép trạng thái rỗng (`number | ''`)**:
+     - Cập nhật định nghĩa state của toàn bộ các trường số tiền, số lượng, thời hạn: `useState<number | ''>(...)`.
+     - Bộ xử lý `onChange`: Kiểm tra chuỗi rỗng `val === '' ? '' : Number(val)`, cho phép xóa sạch hoàn toàn về ô trống mà không bị ép về 0.
+  2. **Tự động bôi đen toàn bộ số khi focus (`onFocus={(e) => e.target.select()}`)**:
+     - Khi người dùng click hoặc tab vào ô nhập tiền/số lượng, hệ thống tự động bôi đen toàn bộ số hiện có. Người dùng chỉ cần gõ ngay số mới hoặc bấm 1 phím Delete/Backspace là xóa sạch lập tức.
+  3. **Đặt `placeholder="0"` và fallback an toàn khi submit**:
+     - Khi ô trống, hiển thị placeholder số 0 mờ thanh lịch chuẩn UI, không can thiệp vào giá trị thực tế của input.
+     - Tại các hàm API submit (`handleCreateOrder`, `handleTradeIn`, `handlePurchase`, `handleTransfer`, `handleAudit`, `handleDeliver`, `handleTransferFunds`, `handleCollectDebt`), chuyển đổi an toàn qua `Number(val) || 0`.
+  4. **Các tệp được cập nhật đồng bộ**:
+     - `src/client/pages/SalesPage.tsx`: Giá bán (`salePrice`), Tiền cọc (`depositAmount`), Thời hạn BH (`warrantyMonths`), Giá bán máy mới (`tradeInNewPrice`), Định giá thu cũ (`tradeInOldValuation`).
+     - `src/client/pages/InventoryPage.tsx`: Số lượng nhập (`purchaseQty`), Đơn giá nhập (`purchaseUnitCost`), Số lượng chuyển (`transferQty`), Số lượng kiểm kê thực tế (`auditActualQty`).
+     - `src/client/pages/RepairsPage.tsx`: Số lượng linh kiện xuất (`partQty`), Số tiền thanh toán sửa (`deliverFinalAmount`).
+     - `src/client/pages/FinanceReportsPage.tsx`: Số tiền chuyển quỹ (`transferAmount`), Số tiền thu/trả nợ (`collectAmount`).
+- **Kết quả kiểm thử & nghiệm thu:**
+  - Bộ kiểm thử mới: `tests/unit/number_input_clear.test.ts` (4 test cases) đạt 4/4 (100%).
+  - Kiểm thử toàn hệ thống: `npm.cmd test` đạt **45/45 test files**, **186/186 tests PASS**.
+  - Đóng gói: `npm.cmd run build` thành công trong 3.39s, 0 lỗi TypeScript.
+
+---
+
+## Mốc trước đó · Triển Khai Trang Công Khai "Chính Sách Bán Điện Thoại & Bảo Hành" (/chinh-sach) ngày 21/11/2026
 
 - **Ngày / người thực hiện:** 21/11/2026 / Antigravity Assistant
 - **Việc đang giải quyết / trạng thái:** Triển khai trang công khai `/chinh-sach` ("Chính sách bán điện thoại và bảo hành") cho khách hàng đọc trước khi mua và tra cứu khi cần bảo hành. Khách mở trực tiếp hoặc tải lại trang không cần đăng nhập, giao diện độc lập không lộ thanh quản trị; tích hợp liên kết ở chân trang cổng khách, gần ô tra cứu bảo hành, sidebar và mobile nav / **HOÀN THÀNH**.

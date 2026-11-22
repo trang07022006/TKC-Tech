@@ -31,22 +31,22 @@ export const InventoryPage: React.FC = () => {
   // Purchase Form State
   const [purchaseSupplierId, setPurchaseSupplierId] = useState<number | null>(null);
   const [purchaseItemId, setPurchaseItemId] = useState<number | null>(null);
-  const [purchaseQty, setPurchaseQty] = useState(10);
-  const [purchaseUnitCost, setPurchaseUnitCost] = useState(250000);
+  const [purchaseQty, setPurchaseQty] = useState<number | ''>(10);
+  const [purchaseUnitCost, setPurchaseUnitCost] = useState<number | ''>(250000);
   const [purchasePayMethod, setPurchasePayMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'DEBT'>('BANK_TRANSFER');
 
   // Transfer Form State
   const [transferType, setTransferType] = useState<'DEVICE' | 'PART'>('DEVICE');
   const [transferDeviceId, setTransferDeviceId] = useState<number | null>(null);
   const [transferItemId, setTransferItemId] = useState<number | null>(null);
-  const [transferQty, setTransferQty] = useState(1);
+  const [transferQty, setTransferQty] = useState<number | ''>(1);
   const [fromLoc, setFromLoc] = useState<'MAIN_STORE' | 'COUNTER' | 'CONTRACTOR'>('MAIN_STORE');
   const [toLoc, setToLoc] = useState<'MAIN_STORE' | 'COUNTER' | 'CONTRACTOR'>('COUNTER');
   const [transferReason, setTransferReason] = useState('Chuyển máy lên quầy trưng bày bán');
 
   // Audit Form State
   const [auditItemId, setAuditItemId] = useState<number | null>(null);
-  const [auditActualQty, setAuditActualQty] = useState<number>(0);
+  const [auditActualQty, setAuditActualQty] = useState<number | ''>(0);
   const [auditReason, setAuditReason] = useState('Kiểm kê định kỳ cuối tuần');
 
   const loadData = async () => {
@@ -91,7 +91,9 @@ export const InventoryPage: React.FC = () => {
     try {
       if (!purchaseSupplierId || !purchaseItemId) throw new Error('Vui lòng chọn NCC và sản phẩm.');
 
-      const total = purchaseQty * purchaseUnitCost;
+      const qty = Number(purchaseQty) || 0;
+      const unitCost = Number(purchaseUnitCost) || 0;
+      const total = qty * unitCost;
       const paid = purchasePayMethod === 'DEBT' ? 0 : total;
 
       await inventoryApi.recordPurchase({
@@ -103,8 +105,8 @@ export const InventoryPage: React.FC = () => {
         items: [
           {
             item_id: purchaseItemId,
-            quantity: purchaseQty,
-            unit_cost: purchaseUnitCost,
+            quantity: qty,
+            unit_cost: unitCost,
           },
         ],
       });
@@ -130,7 +132,7 @@ export const InventoryPage: React.FC = () => {
         to_location: toLoc,
         device_id: transferType === 'DEVICE' ? (transferDeviceId || undefined) : undefined,
         item_id: transferType === 'PART' ? (transferItemId || undefined) : undefined,
-        quantity: transferType === 'PART' ? transferQty : 1,
+        quantity: transferType === 'PART' ? (Number(transferQty) || 0) : 1,
         reason: transferReason,
       });
 
@@ -150,15 +152,17 @@ export const InventoryPage: React.FC = () => {
       const selectedItem = parts.find((p) => p.id === auditItemId);
       const systemQty = selectedItem?.stock_quantity ?? 0;
 
+      const finalAuditQty = Number(auditActualQty) || 0;
+
       await inventoryApi.auditAdjust({
         audit_date: new Date().toISOString().slice(0, 10),
         item_id: auditItemId,
         system_qty: systemQty,
-        actual_qty: auditActualQty,
+        actual_qty: finalAuditQty,
         reason: auditReason,
       });
 
-      setSuccessMsg(`Đã điều chỉnh kiểm kê cho [${selectedItem?.name}]. Tồn mới: ${auditActualQty}`);
+      setSuccessMsg(`Đã điều chỉnh kiểm kê cho [${selectedItem?.name}]. Tồn mới: ${finalAuditQty}`);
       await loadData();
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
@@ -521,7 +525,9 @@ export const InventoryPage: React.FC = () => {
                     type="number"
                     min={1}
                     value={transferQty}
-                    onChange={(e) => setTransferQty(Number(e.target.value))}
+                    onChange={(e) => setTransferQty(e.target.value === '' ? '' : Number(e.target.value))}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="0"
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none"
                   />
                 </div>
@@ -616,7 +622,9 @@ export const InventoryPage: React.FC = () => {
                   type="number"
                   min={0}
                   value={auditActualQty}
-                  onChange={(e) => setAuditActualQty(Number(e.target.value))}
+                  onChange={(e) => setAuditActualQty(e.target.value === '' ? '' : Number(e.target.value))}
+                  onFocus={(e) => e.target.select()}
+                  placeholder="0"
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none font-bold text-blue-700"
                 />
               </div>
@@ -696,7 +704,9 @@ export const InventoryPage: React.FC = () => {
                     type="number"
                     min={1}
                     value={purchaseQty}
-                    onChange={(e) => setPurchaseQty(Number(e.target.value))}
+                    onChange={(e) => setPurchaseQty(e.target.value === '' ? '' : Number(e.target.value))}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="0"
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none font-bold"
                   />
                 </div>
@@ -706,7 +716,9 @@ export const InventoryPage: React.FC = () => {
                     type="number"
                     step={10000}
                     value={purchaseUnitCost}
-                    onChange={(e) => setPurchaseUnitCost(Number(e.target.value))}
+                    onChange={(e) => setPurchaseUnitCost(e.target.value === '' ? '' : Number(e.target.value))}
+                    onFocus={(e) => e.target.select()}
+                    placeholder="0"
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none font-bold"
                   />
                 </div>
@@ -715,7 +727,7 @@ export const InventoryPage: React.FC = () => {
               <div className="p-2.5 bg-blue-50 rounded-xl border border-blue-200 flex justify-between items-center text-xs font-bold text-blue-900">
                 <span>Tổng tiền nhập lô hàng:</span>
                 <span className="text-sm font-black text-blue-700">
-                  {formatVND(purchaseQty * purchaseUnitCost)}
+                  {formatVND((Number(purchaseQty) || 0) * (Number(purchaseUnitCost) || 0))}
                 </span>
               </div>
 
