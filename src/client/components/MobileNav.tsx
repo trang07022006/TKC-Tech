@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { LayoutDashboard, ShoppingCart, Wrench, Package, MoreHorizontal, ShieldCheck, Users, BarChart3, Settings, Search, X, FileText } from 'lucide-react';
+import { usePreferences } from '../i18n/preferences';
+import { ThemeLangSwitcher } from './ThemeLangSwitcher';
 
 interface MobileNavProps {
   activeScreen: string;
@@ -9,6 +11,7 @@ interface MobileNavProps {
 
 export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScreen, isAdmin }) => {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const { t } = usePreferences();
 
   if (!isAdmin) {
     return (
@@ -86,7 +89,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
               }`}
             >
               <Icon className="w-5 h-5 mb-1" />
-              <span>{item.label}</span>
+              <span>{t(item.label)}</span>
             </button>
           );
         })}
@@ -99,7 +102,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
           }`}
         >
           <MoreHorizontal className="w-5 h-5 mb-1" />
-          <span>Thêm</span>
+          <span>{t('Thêm')}</span>
         </button>
       </nav>
 
@@ -107,14 +110,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
       {showMoreMenu && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex flex-col justify-end">
           <div className="bg-white rounded-t-2xl p-5 shadow-2xl max-h-[85vh] overflow-y-auto animate-in slide-in-from-bottom duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-800 text-base">Tất cả chức năng</h3>
-              <button
-                onClick={() => setShowMoreMenu(false)}
-                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <h3 className="font-bold text-slate-800 text-base">{t('Tất cả chức năng')}</h3>
+              <div className="flex items-center gap-2">
+                <ThemeLangSwitcher compact />
+                <button
+                  onClick={() => setShowMoreMenu(false)}
+                  className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 py-4">
@@ -135,7 +141,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeScreen, onSelectScre
                     }`}
                   >
                     <Icon className="w-5 h-5 mr-2.5 text-blue-600 shrink-0" />
-                    <span className="leading-tight">{item.label}</span>
+                    <span className="leading-tight">{t(item.label)}</span>
                   </button>
                 );
               })}

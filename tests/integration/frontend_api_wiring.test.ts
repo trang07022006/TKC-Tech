@@ -304,13 +304,26 @@ describe('Frontend-to-Backend Full Integration Test Suite', () => {
     });
     expect(storeRes.status).toBe(200);
 
-    // 2. Backup export
-    const backupRes = await app.request('/api/v1/admin/settings/backup/export', {
+    // 2. Backup export: GET plaintext is blocked (405); POST with passphrase returns encrypted package
+    const blockedGet = await app.request('/api/v1/admin/settings/backup/export', {
       headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(blockedGet.status).toBe(405);
+
+    const backupRes = await app.request('/api/v1/admin/settings/backup/export', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ passphrase: 'WiringTestBackupKey#2026' }),
     });
     expect(backupRes.status).toBe(200);
     const backupData = await backupRes.json();
-    expect(backupData.tables).toBeDefined();
+    expect(backupData.format).toBe('TKC_ENCRYPTED_BACKUP_V1');
+    expect(backupData.cipher).toBe('aes-256-gcm');
+    expect(backupData.ciphertext).toBeDefined();
+    expect(backupData.tables).toBeUndefined();
 
     // 3. Recovery drill
     const drillRes = await app.request('/api/v1/admin/settings/backup/drill', {

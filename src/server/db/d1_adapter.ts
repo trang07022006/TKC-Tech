@@ -1,44 +1,46 @@
 // Cloudflare D1 Adapter for Local Node / Test Environment using native node:sqlite
-// Implements exact D1Database and db.batch() semantics with atomic SQLite transactions.
+// Implements D1Database, atomic db.batch(), WAL high-concurrency tuning, and LRU prepared-statement caching.
 
 import { createRequire } from 'node:module';
+import {
+  type AppDatabase,
+  type AppPreparedStatement,
+  type D1Result,
+  type D1ExecResult,
+  normalizeSqlParams,
+} from './app_database';
+
+export type { AppDatabase, AppPreparedStatement, D1Result, D1ExecResult };
 
 const require = createRequire(import.meta.url);
-// Load Node 24 native SQLite synchronously
 const { DatabaseSync } = require('node:sqlite') as {
   DatabaseSync: new (path: string) => any;
 };
 
 export type RawDatabaseSync = any;
 
-export interface D1Result<T = unknown> {
-  results: T[];
-  success: boolean;
-  meta: {
-    changes: number;
-    last_row_id: number;
-    duration: number;
-  };
+export interface StatementCacheStats {
+  size: number;
+  hits: number;
+  misses: number;
 }
 
-export interface D1ExecResult {
-  count: number;
-  duration: number;
-}
+const MAX_PREPARED_STATEMENTS = 256;
+const DDL_PATTERN = /\b(?:CREATE|ALTER|DROP|ATTACH|DETACH)\b/i;
 
 export class D1PreparedStatement {
   private sql: string;
   private params: unknown[];
-  private db: RawDatabaseSync;
+  private getCompiled: (sql: string) => any;
 
-  constructor(db: RawDatabaseSync, sql: string, params: unknown[] = []) {
-    this.db = db;
+  constructor(getCompiled: (sql: string) => any, sql: string, params: unknown[] = []) {
+    this.getCompiled = getCompiled;
     this.sql = sql;
     this.params = params;
   }
 
   bind(...params: unknown[]): D1PreparedStatement {
-    return new D1PreparedStatement(this.db, this.sql, params);
+    return new D1PreparedStatement(this.getCompiled, this.sql, normalizeSqlParams(params));
   }
 
   getSQL(): string {
@@ -51,7 +53,7 @@ export class D1PreparedStatement {
 
   all<T = unknown>(): D1Result<T> {
     const start = performance.now();
-    const stmt = this.db.prepare(this.sql);
+    const stmt = this.getCompiled(this.sql);
     const rows = stmt.all(...(this.params as (string | number | bigint | null | Buffer)[])) as T[];
     return {
       results: rows,
@@ -69,15 +71,15 @@ export class D1PreparedStatement {
     let effectiveParams = this.params;
 
     if (typeof colNameOrBind === 'string' && extraBinds.length === 0 && this.params.length > 0) {
-      // Used as first("column_name")
       colName = colNameOrBind;
     } else if (colNameOrBind !== undefined) {
-      // Used as first(bind1, bind2...)
       effectiveParams = [colNameOrBind, ...extraBinds];
     }
 
-    const stmt = this.db.prepare(this.sql);
-    const row = stmt.get(...(effectiveParams as (string | number | bigint | null | Buffer)[])) as Record<string, unknown> | undefined;
+    const stmt = this.getCompiled(this.sql);
+    const row = stmt.get(...(effectiveParams as (string | number | bigint | null | Buffer)[])) as
+      | Record<string, unknown>
+      | undefined;
     if (!row) return null;
     if (colName) return (row[colName] as T) ?? null;
     return row as T;
@@ -85,7 +87,7 @@ export class D1PreparedStatement {
 
   run(): D1Result<unknown> {
     const start = performance.now();
-    const stmt = this.db.prepare(this.sql);
+    const stmt = this.getCompiled(this.sql);
     const result = stmt.run(...(this.params as (string | number | bigint | null | Buffer)[]));
     return {
       results: [],
@@ -99,12 +101,82 @@ export class D1PreparedStatement {
   }
 }
 
-export class D1DatabaseLocal {
+import {
+  persistLocalTombstoneFile,
+  createLocalVacuumSnapshotManifest,
+  withTempLocalSqliteDb,
+  type LocalTombstoneRecord,
+} from '../services/local_node_hooks';
+
+export class D1DatabaseLocal implements AppDatabase {
+  public readonly isRemoteD1 = false;
   private db: RawDatabaseSync;
+  public readonly dbPath: string;
+  private stmtCache = new Map<string, any>();
+  private cacheHits = 0;
+  private cacheMisses = 0;
 
   constructor(dbPathOrMemory = ':memory:') {
+    this.dbPath = dbPathOrMemory;
     this.db = new DatabaseSync(dbPathOrMemory);
+    this.configureEnginePragmas();
+  }
+
+  /**
+   * Configures SQLite for high-concurrency low-latency OLTP & analytical reads:
+   * WAL mode + NORMAL sync + 5s busy timeout + 16MB RAM page cache + in-memory temp B-trees + 128MB mmap.
+   */
+  private configureEnginePragmas(): void {
     this.db.exec('PRAGMA foreign_keys = ON;');
+    this.db.exec('PRAGMA temp_store = MEMORY;');
+    this.db.exec('PRAGMA cache_size = -16000;'); // 16 MB page cache
+    if (this.dbPath !== ':memory:') {
+      try {
+        this.db.exec('PRAGMA busy_timeout = 5000;');
+        this.db.exec('PRAGMA journal_mode = WAL;');
+        this.db.exec('PRAGMA synchronous = NORMAL;');
+        this.db.exec('PRAGMA mmap_size = 134217728;'); // 128 MB mmap I/O
+      } catch {
+        // Fallback gracefully on read-only or restricted filesystems
+      }
+    }
+  }
+
+  /**
+   * LRU compiled prepared-statement cache — eliminates repeated SQL parsing/planning overhead.
+   */
+  private getOrCompileStatement(sql: string): any {
+    const cached = this.stmtCache.get(sql);
+    if (cached) {
+      this.cacheHits += 1;
+      // Refresh LRU recency
+      this.stmtCache.delete(sql);
+      this.stmtCache.set(sql, cached);
+      return cached;
+    }
+
+    this.cacheMisses += 1;
+    const compiled = this.db.prepare(sql);
+    if (this.stmtCache.size >= MAX_PREPARED_STATEMENTS) {
+      const oldestKey = this.stmtCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.stmtCache.delete(oldestKey);
+      }
+    }
+    this.stmtCache.set(sql, compiled);
+    return compiled;
+  }
+
+  clearStatementCache(): void {
+    this.stmtCache.clear();
+  }
+
+  getStatementCacheStats(): StatementCacheStats {
+    return {
+      size: this.stmtCache.size,
+      hits: this.cacheHits,
+      misses: this.cacheMisses,
+    };
   }
 
   getRawDb(): RawDatabaseSync {
@@ -112,12 +184,15 @@ export class D1DatabaseLocal {
   }
 
   prepare(query: string): D1PreparedStatement {
-    return new D1PreparedStatement(this.db, query);
+    return new D1PreparedStatement((sql) => this.getOrCompileStatement(sql), query);
   }
 
   async exec(query: string): Promise<D1ExecResult> {
     const start = performance.now();
     this.db.exec(query);
+    if (DDL_PATTERN.test(query)) {
+      this.stmtCache.clear();
+    }
     return {
       count: 1,
       duration: performance.now() - start,
@@ -136,19 +211,18 @@ export class D1DatabaseLocal {
       for (const stmt of statements) {
         const sql = stmt.getSQL();
         const params = stmt.getParams() as (string | number | bigint | null | Buffer)[];
-        const isSelect = /^\s*SELECT/i.test(sql);
+        const isRowReturning = /^\s*SELECT\b/i.test(sql) || /\bRETURNING\b/i.test(sql);
+        const compiled = this.getOrCompileStatement(sql);
 
-        if (isSelect) {
-          const s = this.db.prepare(sql);
-          const rows = s.all(...params) as T[];
+        if (isRowReturning) {
+          const rows = compiled.all(...params) as T[];
           results.push({
             results: rows,
             success: true,
             meta: { changes: 0, last_row_id: 0, duration: 0 },
           });
         } else {
-          const s = this.db.prepare(sql);
-          const r = s.run(...params);
+          const r = compiled.run(...params);
           results.push({
             results: [] as T[],
             success: true,
@@ -169,7 +243,27 @@ export class D1DatabaseLocal {
     }
   }
 
+  persistLocalTombstone(record: LocalTombstoneRecord): void {
+    persistLocalTombstoneFile(this.dbPath, record);
+  }
+
+  async createLocalVacuumSnapshot<T>(reader: (snapDb: D1DatabaseLocal) => Promise<T>): Promise<T | null> {
+    return (await createLocalVacuumSnapshotManifest(this, reader as any, D1DatabaseLocal)) as T | null;
+  }
+
+  async withTempLocalSqliteDb<T>(fn: (targetDb: D1DatabaseLocal) => Promise<T>): Promise<T> {
+    return withTempLocalSqliteDb(D1DatabaseLocal, fn);
+  }
+
   close(): void {
+    this.stmtCache.clear();
+    if (this.dbPath !== ':memory:') {
+      try {
+        this.db.exec('PRAGMA optimize;');
+      } catch {
+        // Ignore optimize failure on read-only handles
+      }
+    }
     this.db.close();
   }
 }

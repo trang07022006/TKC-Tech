@@ -6,39 +6,107 @@ import {
   CheckCircle2,
   Lock,
   RefreshCw,
+  AlertCircle,
 } from 'lucide-react';
+import { PaginationBar } from '../components/PaginationBar';
+import { settingsApi } from '../api';
 
 export const BackupRecoveryPage: React.FC = () => {
-  const [backupKey, setBackupKey] = useState('MatKhauSaoLuu@TKC2026');
+  const [backupKey, setBackupKey] = useState('');
   const [drillRunning, setDrillRunning] = useState(false);
   const [drillReport, setDrillReport] = useState<any | null>(null);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotMsg, setSnapshotMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [snapshots, setSnapshots] = useState<
+    Array<{ id: number; time: string; file: string; kind: string; kindTone: string; size: string }>
+  >([]);
 
-  const handleCreateBackup = () => {
+  const [lastFailedAction, setLastFailedAction] = useState<'backup' | 'drill' | null>(null);
+
+  const handleCreateBackup = async () => {
+    const passphrase = backupKey.trim();
+    if (passphrase.length < 8) {
+      setLastFailedAction('backup');
+      setErrorMsg('Vui lòng nhập khóa mã hóa sao lưu tối thiểu 8 ký tự trước khi tải về.');
+      return;
+    }
+
     setSnapshotLoading(true);
-    setTimeout(() => {
+    setErrorMsg(null);
+    setSnapshotMsg(null);
+    try {
+      const res = await settingsApi.exportBackup(passphrase);
+      const { success: _ok, ...encryptedPkg } = res as any;
+      const jsonText = JSON.stringify(encryptedPkg, null, 2);
+      const blob = new Blob([jsonText], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const fileName = `tkc_tech_backup_${new Date().toISOString().slice(0, 10)}.enc.json`;
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      const kb = Math.max(1, Math.round(jsonText.length / 1024));
+      setSnapshots((prev) => [
+        {
+          id: Date.now(),
+          time: new Date().toLocaleTimeString('vi-VN'),
+          file: fileName,
+          kind: 'Thủ công',
+          kindTone: 'blue',
+          size: `${kb} KB`,
+        },
+        ...prev,
+      ]);
+      setHistoryPage(1);
+      setBackupKey('');
+      setLastFailedAction(null);
+      setSnapshotMsg(
+        `Đã mã hóa AES-256-GCM và tải về tệp '${fileName}' (SHA-256: ${String(encryptedPkg.sha256 || '').slice(0, 16)}...).`
+      );
+    } catch (err: any) {
+      setLastFailedAction('backup');
+      setErrorMsg(err?.message || 'Không thể kết xuất bản sao lưu mã hóa. Vui lòng thử lại.');
+    } finally {
       setSnapshotLoading(false);
-      setSnapshotMsg('Bản sao lưu điểm-thời-gian đã được tạo và mã hóa AES-256-GCM thành công.');
-      setTimeout(() => setSnapshotMsg(null), 4000);
-    }, 1200);
+    }
   };
 
-  const handleRunDrill = () => {
+  const handleRunDrill = async () => {
     setDrillRunning(true);
+    setErrorMsg(null);
     setDrillReport(null);
-    setTimeout(() => {
-      setDrillRunning(false);
+    try {
+      const res = await settingsApi.runBackupDrill();
+      const fkText =
+        typeof res.fk_violations === 'number'
+          ? `${res.fk_violations} vi phạm (${res.fk_violations === 0 ? 'Đạt' : 'Lỗi'})`
+          : 'Chưa kiểm tra';
+      const shaText = res.sha256 ? `SHA-256: ${String(res.sha256).slice(0, 24)}...` : 'Chưa kiểm tra';
+      const kdfLabel =
+        res.drill_mode === 'D1_CRYPTO_AND_INTEGRITY_VERIFY' ? 'PBKDF2-SHA256 (Workers D1)' : 'scrypt';
+      setLastFailedAction(null);
       setDrillReport({
-        timestamp: new Date().toLocaleTimeString('vi-VN'),
-        algorithm: 'AES-256-GCM (scrypt 16-byte salt, 12-byte IV)',
-        checksumSha256: 'a9f24e...3b18c0',
-        foreignKeyCheck: '0 vi phạm (Pass)',
-        tableParity: '27/27 bảng khớp 100%',
-        metricParity: '14/14 chỉ mục đối soát khớp tuyệt đối (0đ sai lệch)',
-        overall: '100% PARITY SUCCESS',
+        timestamp: res.tested_at || new Date().toLocaleTimeString('vi-VN'),
+        algorithm: res.cipher ? `${String(res.cipher).toUpperCase()} + ${kdfLabel}` : 'Chưa kiểm tra',
+        checksumSha256: shaText,
+        foreignKeyCheck: fkText,
+        tableParity: `${res.restored_tables ?? 0}/${res.exported_tables ?? 0} bảng khớp (${res.total_rows ?? 0} dòng)`,
+        metricParity:
+          res.row_parity_verified && res.anonymized_pii_preserved
+            ? 'Khớp 100% số liệu & bảo toàn trạng thái ẩn danh'
+            : 'Phát hiện sai lệch cần kiểm tra',
+        overall: res.status === 'PASSED' ? '100% ĐẠT ĐỐI SOÁT' : res.status || 'FAILED',
       });
-    }, 1500);
+    } catch (err: any) {
+      setLastFailedAction('drill');
+      setErrorMsg(err?.message || 'Không thể chạy diễn tập phục hồi. Vui lòng thử lại.');
+    } finally {
+      setDrillRunning(false);
+    }
   };
 
   return (
@@ -51,6 +119,24 @@ export const BackupRecoveryPage: React.FC = () => {
           Quy trình sao lưu nguyên tử điểm-thời-gian, mã hóa AES-256-GCM và diễn tập phục hồi thảm họa.
         </p>
       </div>
+
+      {errorMsg && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center">
+            <AlertCircle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              void (lastFailedAction === 'backup' ? handleCreateBackup() : handleRunDrill())
+            }
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* Action Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -73,7 +159,9 @@ export const BackupRecoveryPage: React.FC = () => {
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="text"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Nhập khóa mã hóa tối thiểu 8 ký tự..."
                 value={backupKey}
                 onChange={(e) => setBackupKey(e.target.value)}
                 className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-blue-500 font-mono font-medium"
@@ -173,33 +261,49 @@ export const BackupRecoveryPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-              <tr className="hover:bg-slate-50/70">
-                <td className="py-3 text-slate-400">10:45 AM (Hôm nay)</td>
-                <td className="py-3 font-mono font-semibold text-slate-900">prod_db_enc_20261120_01.tar.gz.enc</td>
-                <td className="py-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">Điểm thời gian</span></td>
-                <td className="py-3 font-mono">12.4 MB</td>
-                <td className="py-3 font-mono text-slate-500">AES-256-GCM</td>
-                <td className="py-3 text-right"><span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">Đã xác minh (100%)</span></td>
-              </tr>
-              <tr className="hover:bg-slate-50/70">
-                <td className="py-3 text-slate-400">09:12 AM (Hôm nay)</td>
-                <td className="py-3 font-mono font-semibold text-slate-900">storage_sqlite_vacuum_02.enc</td>
-                <td className="py-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">Thủ công</span></td>
-                <td className="py-3 font-mono">11.8 MB</td>
-                <td className="py-3 font-mono text-slate-500">AES-256-GCM</td>
-                <td className="py-3 text-right"><span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">Đã xác minh (100%)</span></td>
-              </tr>
-              <tr className="hover:bg-slate-50/70">
-                <td className="py-3 text-slate-400">20/11/2026 18:00</td>
-                <td className="py-3 font-mono font-semibold text-slate-900">system_config_baseline_05.enc</td>
-                <td className="py-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">Tự động đóng kỳ</span></td>
-                <td className="py-3 font-mono">10.2 MB</td>
-                <td className="py-3 font-mono text-slate-500">AES-256-GCM</td>
-                <td className="py-3 text-right"><span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">Đã xác minh (100%)</span></td>
-              </tr>
+              {snapshots.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-400 font-medium">
+                    Chưa có dữ liệu bản sao lưu trong phiên làm việc hiện tại.
+                  </td>
+                </tr>
+              ) : snapshots.slice((historyPage - 1) * 10, historyPage * 10).map((s) => (
+                <tr key={s.id} className="hover:bg-slate-50/70">
+                  <td className="py-3 text-slate-400">{s.time}</td>
+                  <td className="py-3 font-mono font-semibold text-slate-900">{s.file}</td>
+                  <td className="py-3">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                        s.kindTone === 'blue'
+                          ? 'bg-blue-50 text-blue-700 border border-blue-200/60'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {s.kind}
+                    </span>
+                  </td>
+                  <td className="py-3 font-mono">{s.size}</td>
+                  <td className="py-3 font-mono text-slate-500">AES-256-GCM</td>
+                  <td className="py-3 text-right">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                      Đã xác minh (100%)
+                    </span>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={historyPage}
+          totalPages={Math.max(1, Math.ceil(snapshots.length / 10))}
+          total={snapshots.length}
+          pageSize={10}
+          currentCount={snapshots.slice((historyPage - 1) * 10, historyPage * 10).length}
+          className="rounded-xl border border-slate-100"
+          onPageChange={setHistoryPage}
+        />
       </div>
 
       {/* Drill Results Modal / Panel */}

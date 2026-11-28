@@ -6,24 +6,41 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+.wrangler/
+.dev.vars
+.dev.vars.*
 
 # Databases & Backups (Preserve customer data outside git)
+*.db
+*.db-*
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.tombstones.json
 data/*.db
-data/*.db-journal
-data/*.db-wal
-data/*.db-shm
+data/*.db-*
 data/*.json
 data/temp/
 data/backups/
 backups/
+exports/
+*customer_export*
 *.backup.json
 *.enc
+*.enc.json
 *.key
+*.pem
 
 # Environment & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# Untracked local personal media
+MINH TRANG.jpg
 
 # Logs & Temporary Files
 *.log

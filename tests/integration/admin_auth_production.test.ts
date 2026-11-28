@@ -29,7 +29,7 @@ describe('Giai đoạn 2: Production Admins Initialization, Session Revocation &
     expect(initResults.length).toBe(3);
     expect(initResults.every((r) => r.status === 'CREATED')).toBe(true);
 
-    const admins = authService.getAdmins();
+    const admins = await authService.getAdmins();
     expect(admins.length).toBe(3);
     expect(admins.map((a) => a.username)).toEqual(['admin1', 'admin2', 'admin3']);
 

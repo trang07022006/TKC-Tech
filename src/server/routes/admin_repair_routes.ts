@@ -1,36 +1,78 @@
 import { Hono } from 'hono';
-import { D1DatabaseLocal } from '../db/d1_adapter';
+import { type AppDatabase, sqlStmt } from '../db/app_database';
 import { RepairService } from '../services/repair_service';
 import { InventoryService } from '../services/inventory_service';
 import { getRepairStatusInfo } from './public_routes';
 import { getVietnamTodayStr } from '../../domain/dates';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination';
 
-export function createAdminRepairRoutes(db: D1DatabaseLocal) {
+export function createAdminRepairRoutes(db: AppDatabase) {
   const router = new Hono<{ Variables: { user?: any; userId?: number } }>();
   const repairService = new RepairService(db);
   const invService = new InventoryService(db);
 
-  // GET / - List repair tickets with customer and device details
-  router.get('/', (c) => {
-    const tickets = db.prepare(`
-      SELECT 
-        t.*,
-        p.name as customer_name,
-        p.phone as customer_phone,
-        d.brand as device_brand,
-        d.model_name as device_model,
-        d.color as device_color,
-        d.imei1 as device_imei
-      FROM repair_tickets t
-      LEFT JOIN partners p ON t.customer_id = p.id
-      LEFT JOIN devices d ON t.device_id = d.id
-      ORDER BY 
-        CASE 
-          WHEN t.status IN ('DELIVERED', 'CANCELLED_CANNOT_REPAIR') THEN 1 
-          ELSE 0 
-        END ASC,
-        t.id DESC
-    `).all<any>();
+  router.get('/', async (c) => {
+    const status = c.req.query('status');
+    const search = (c.req.query('search') || '').trim();
+    const { page, limit } = parsePagination((k) => c.req.query(k), 10);
+
+    let whereSql = ' WHERE 1=1';
+    const params: any[] = [];
+    if (status && status !== 'ALL') {
+      whereSql += ' AND t.status = ?';
+      params.push(status);
+    }
+    if (search) {
+      const like = `%${search}%`;
+      whereSql +=
+        ' AND (t.ticket_code LIKE ? OR p.name LIKE ? OR p.phone LIKE ? OR t.contact_phone LIKE ? OR d.model_name LIKE ? OR d.imei1 LIKE ?)';
+      params.push(like, like, like, like, like, like);
+    }
+
+    const total =
+      (
+        await db
+          .prepare(
+            `SELECT COUNT(*) as total
+             FROM repair_tickets t
+             LEFT JOIN partners p ON t.customer_id = p.id
+             LEFT JOIN devices d ON t.device_id = d.id
+             ${whereSql}`
+          )
+          .bind(...params)
+          .first<{ total: number }>()
+      )?.total || 0;
+
+    const meta = buildPaginationMeta(total, page, limit);
+    const effectiveOffset = (meta.page - 1) * limit;
+
+    const [tickets, summary] = await Promise.all([
+      db
+        .prepare(
+          `SELECT t.*, p.name as customer_name, p.phone as customer_phone,
+                  d.brand as device_brand, d.model_name as device_model, d.color as device_color, d.imei1 as device_imei
+           FROM repair_tickets t
+           LEFT JOIN partners p ON t.customer_id = p.id
+           LEFT JOIN devices d ON t.device_id = d.id
+           ${whereSql}
+           ORDER BY
+             CASE WHEN t.status IN ('DELIVERED', 'CANCELLED_CANNOT_REPAIR') THEN 1 ELSE 0 END ASC,
+             t.id DESC
+           LIMIT ? OFFSET ?`
+        )
+        .bind(...params, limit, effectiveOffset)
+        .all<any>(),
+      db
+        .prepare(
+          `SELECT
+             COUNT(*) as totalTickets,
+             COALESCE(SUM(CASE WHEN status IN ('RECEIVED', 'CHECKING', 'REPAIRING', 'WAITING_PARTS', 'SENT_OUT', 'CHECKING_RESULT') THEN 1 ELSE 0 END), 0) as activeRepairs,
+             COALESCE(SUM(CASE WHEN status IN ('WAITING_QUOTE_APPROVAL', 'WAITING_CUSTOMER_PICKUP') THEN 1 ELSE 0 END), 0) as waitingAction,
+             COALESCE(SUM(CASE WHEN status = 'DELIVERED' THEN 1 ELSE 0 END), 0) as deliveredCount
+           FROM repair_tickets`
+        )
+        .first<any>(),
+    ]);
 
     const enriched = tickets.results.map((t: any) => {
       const statusInfo = getRepairStatusInfo(t.status);
@@ -42,45 +84,54 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
       };
     });
 
-    return c.json({ success: true, count: enriched.length, tickets: enriched });
+    return c.json({
+      success: true,
+      count: enriched.length,
+      ...meta,
+      summary,
+      tickets: enriched,
+    });
   });
 
-  // GET /:id - Ticket details with quotes and parts used
-  router.get('/:id', (c) => {
+  router.get('/:id', async (c) => {
     const id = Number(c.req.param('id'));
-    const ticket = db.prepare(`
-      SELECT 
-        t.*,
-        p.name as customer_name,
-        p.phone as customer_phone,
-        d.brand as device_brand,
-        d.model_name as device_model,
-        d.color as device_color,
-        d.imei1 as device_imei
-      FROM repair_tickets t
-      LEFT JOIN partners p ON t.customer_id = p.id
-      LEFT JOIN devices d ON t.device_id = d.id
-      WHERE t.id = ?
-    `).bind(id).first<any>();
+    const ticket = await db
+      .prepare(
+        `SELECT t.*, p.name as customer_name, p.phone as customer_phone,
+                d.brand as device_brand, d.model_name as device_model, d.color as device_color, d.imei1 as device_imei
+         FROM repair_tickets t
+         LEFT JOIN partners p ON t.customer_id = p.id
+         LEFT JOIN devices d ON t.device_id = d.id
+         WHERE t.id = ?`
+      )
+      .bind(id)
+      .first<any>();
 
     if (!ticket) {
       return c.json({ error: 'Không tìm thấy phiếu sửa chữa' }, 404);
     }
 
-    const quotes = db.prepare('SELECT * FROM repair_quotes WHERE ticket_id = ? ORDER BY version DESC').bind(id).all<any>();
-    const partsUsed = db.prepare(`
-      SELECT pu.*, i.name as item_name, i.item_code
-      FROM repair_parts_used pu
-      LEFT JOIN items i ON pu.item_id = i.id
-      WHERE pu.ticket_id = ?
-    `).bind(id).all<any>();
-
-    const dispatches = db.prepare(`
-      SELECT cd.*, p.name as contractor_name
-      FROM repair_contractor_dispatches cd
-      LEFT JOIN partners p ON cd.contractor_id = p.id
-      WHERE cd.ticket_id = ?
-    `).bind(id).all<any>();
+    const [quotes, partsUsed, dispatches] = await Promise.all([
+      db.prepare('SELECT * FROM repair_quotes WHERE ticket_id = ? ORDER BY version DESC').bind(id).all<any>(),
+      db
+        .prepare(
+          `SELECT pu.*, i.name as item_name, i.item_code
+           FROM repair_parts_used pu
+           LEFT JOIN items i ON pu.item_id = i.id
+           WHERE pu.ticket_id = ?`
+        )
+        .bind(id)
+        .all<any>(),
+      db
+        .prepare(
+          `SELECT cd.*, p.name as contractor_name
+           FROM repair_contractor_dispatches cd
+           LEFT JOIN partners p ON cd.contractor_id = p.id
+           WHERE cd.ticket_id = ?`
+        )
+        .bind(id)
+        .all<any>(),
+    ]);
 
     return c.json({
       success: true,
@@ -94,7 +145,6 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     });
   });
 
-  // POST / - Create repair ticket intake (NT08, F06/N04)
   router.post('/', async (c) => {
     try {
       const body = await c.req.json();
@@ -135,7 +185,6 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/quotes - Create versioned quote (TH12, NT09)
   router.post('/:id/quotes', async (c) => {
     try {
       const ticketId = Number(c.req.param('id'));
@@ -143,8 +192,9 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
 
       const result = await repairService.createQuote({
         ticketId,
-        quoteDate: body.quote_date || new Date().toISOString().slice(0, 10),
-        itemsDetailJson: typeof body.items_detail === 'string' ? body.items_detail : JSON.stringify(body.items_detail || []),
+        quoteDate: body.quote_date || getVietnamTodayStr(),
+        itemsDetailJson:
+          typeof body.items_detail === 'string' ? body.items_detail : JSON.stringify(body.items_detail || []),
         estimatedFee: Number(body.estimated_fee),
         warrantyTerms: body.warranty_terms,
         notes: body.notes,
@@ -156,7 +206,6 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/quotes/:version/approve - Customer approves quote (NT09)
   router.post('/:id/quotes/:version/approve', async (c) => {
     try {
       const ticketId = Number(c.req.param('id'));
@@ -178,7 +227,6 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/parts - Issue parts for repair (TH17, INSUFFICIENT_STOCK checked, F05/N06)
   router.post('/:id/parts', async (c) => {
     try {
       const ticketId = Number(c.req.param('id'));
@@ -188,11 +236,14 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
 
       let unitCost = body.unit_cost != null ? Number(body.unit_cost) : NaN;
       if (!Number.isFinite(unitCost) || unitCost <= 0) {
-        const balance = invService.getPartStockBalance(itemId);
+        const balance = await invService.getPartStockBalance(itemId);
         if (balance.unitCost > 0) {
           unitCost = balance.unitCost;
         } else {
-          const itemRow = db.prepare('SELECT standard_price FROM items WHERE id = ?').bind(itemId).first<{ standard_price: number }>();
+          const itemRow = await db
+            .prepare('SELECT standard_price FROM items WHERE id = ?')
+            .bind(itemId)
+            .first<{ standard_price: number }>();
           unitCost = itemRow?.standard_price || 0;
         }
       }
@@ -200,7 +251,7 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
       await repairService.issuePartsForRepair({
         ticketId,
         itemId,
-        quantity: Number(body.quantity || 1),
+        quantity: body.quantity !== undefined ? Number(body.quantity) : 1,
         unitCost,
         userId,
         date: body.date || getVietnamTodayStr(),
@@ -212,18 +263,18 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/return-parts - Return unused parts (TH15, KT18)
   router.post('/:id/return-parts', async (c) => {
     try {
       const body = await c.req.json();
       const userId = c.get('userId') || 1;
+      const rawReturnQty = body.return_qty !== undefined ? body.return_qty : body.quantity;
 
       await repairService.returnUnusedParts({
         usedPartId: Number(body.used_part_id),
-        returnQty: Number(body.return_qty || 1),
+        returnQty: rawReturnQty !== undefined ? Number(rawReturnQty) : 1,
         condition: body.condition || 'NEW',
         userId,
-        date: body.date || new Date().toISOString().slice(0, 10),
+        date: body.date || getVietnamTodayStr(),
       });
 
       return c.json({ success: true, message: 'Đã hoàn nhập linh kiện thừa về kho' });
@@ -232,7 +283,6 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/dispatch - Dispatch to contractor (KT16)
   router.post('/:id/dispatch', async (c) => {
     try {
       const ticketId = Number(c.req.param('id'));
@@ -242,7 +292,7 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
       const result = await repairService.dispatchToContractor({
         ticketId,
         contractorId: Number(body.contractor_id),
-        dispatchDate: body.dispatch_date || new Date().toISOString().slice(0, 10),
+        dispatchDate: body.dispatch_date || getVietnamTodayStr(),
         expectedReturnDate: body.expected_return_date,
         estimatedFee: Number(body.estimated_fee || 0),
         userId,
@@ -254,15 +304,15 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/deliver - Complete repair, deliver phone, collect payment & activate warranty (NT11, F04/N12, R12)
   router.post('/:id/deliver', async (c) => {
     try {
       const ticketId = Number(c.req.param('id'));
       const body = await c.req.json();
       const userId = c.get('userId') || 1;
 
-      const resolveAccount = (type: 'CASH' | 'BANK', fallback: number) => {
-        const row = db.prepare('SELECT id FROM cash_accounts WHERE account_type = ? ORDER BY id ASC LIMIT 1')
+      const resolveAccount = async (type: 'CASH' | 'BANK', fallback: number): Promise<number> => {
+        const row = await db
+          .prepare('SELECT id FROM cash_accounts WHERE account_type = ? ORDER BY id ASC LIMIT 1')
           .bind(type)
           .first<{ id: number }>();
         return row?.id ?? fallback;
@@ -270,18 +320,18 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
 
       const cashAmt = Number(body.cash_amount || 0);
       const bankAmt = Number(body.bank_amount || 0);
-      const totalFee = Number(body.collected_fee ?? body.final_amount ?? (cashAmt + bankAmt));
+      const totalFee = Number(body.collected_fee ?? body.final_amount ?? cashAmt + bankAmt);
 
-      let accountId = body.account_id ? Number(body.account_id) : resolveAccount('CASH', 1);
+      let accountId = body.account_id ? Number(body.account_id) : await resolveAccount('CASH', 1);
       let cashPayment: { account_id: number; amount: number } | undefined;
       let bankPayment: { account_id: number; amount: number } | undefined;
 
       if (!body.account_id) {
         if (body.payment_method === 'SPLIT' || (cashAmt > 0 && bankAmt > 0)) {
-          if (cashAmt > 0) cashPayment = { account_id: resolveAccount('CASH', 1), amount: cashAmt };
-          if (bankAmt > 0) bankPayment = { account_id: resolveAccount('BANK', 2), amount: bankAmt };
+          if (cashAmt > 0) cashPayment = { account_id: await resolveAccount('CASH', 1), amount: cashAmt };
+          if (bankAmt > 0) bankPayment = { account_id: await resolveAccount('BANK', 2), amount: bankAmt };
         } else if (body.payment_method === 'BANK_TRANSFER' || (bankAmt > 0 && cashAmt === 0)) {
-          accountId = resolveAccount('BANK', 2);
+          accountId = await resolveAccount('BANK', 2);
         }
       }
 
@@ -308,7 +358,6 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/cancel - Cannot repair, return machine (TH13, TH14, NT12, F02)
   router.post('/:id/cancel', async (c) => {
     try {
       const ticketId = Number(c.req.param('id'));
@@ -320,6 +369,7 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
         reason: body.reason || 'Không sửa được',
         collectedCheckFee: Number(body.collected_check_fee || 0),
         accountId: body.account_id ? Number(body.account_id) : 1,
+        date: body.date || getVietnamTodayStr(),
         userId,
       });
 
@@ -329,39 +379,37 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // POST /:id/contact-log - Record manual contact attempt or completion (KT32, NT17)
   router.post('/:id/contact-log', async (c) => {
     try {
       const ticketId = Number(c.req.param('id'));
       const body = await c.req.json();
       const userId = c.get('userId') || 1;
 
-      const ticket = db.prepare('SELECT customer_id, contact_phone FROM repair_tickets WHERE id = ?')
+      const ticket = await db
+        .prepare('SELECT customer_id, contact_phone FROM repair_tickets WHERE id = ?')
         .bind(ticketId)
         .first<{ customer_id: number; contact_phone?: string }>();
 
       if (!ticket) {
-        return c.json({ error: 'TICKET_NOT_FOUND: Không tìm thấy phiếu sửa chữa', title: 'Lỗi ghi nhật ký liên hệ' }, 404);
+        return c.json(
+          { error: 'TICKET_NOT_FOUND: Không tìm thấy phiếu sửa chữa', title: 'Lỗi ghi nhật ký liên hệ' },
+          404
+        );
       }
 
-      const channel = body.channel || 'ZALO';
-      const contactType = body.contact_type || 'QUOTE';
-      const contactResult = body.contact_result || 'CONNECTED';
-      const notes = body.notes || 'Đã liên hệ thành công qua Zalo';
-
-      db.getRawDb().prepare(`
-        INSERT INTO contact_logs (
-          partner_id, ticket_id, channel, contact_type, contact_result, contacted_by, notes, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-      `).run(
+      await sqlStmt(
+        db,
+        `INSERT INTO contact_logs (
+           partner_id, ticket_id, channel, contact_type, contact_result, contacted_by, notes, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
         ticket.customer_id,
         ticketId,
-        channel,
-        contactType,
-        contactResult,
+        body.channel || 'ZALO',
+        body.contact_type || 'QUOTE',
+        body.contact_result || 'CONNECTED',
         userId,
-        notes
-      );
+        body.notes || 'Đã liên hệ thành công qua Zalo'
+      ).run();
 
       return c.json({ success: true, message: 'Đã lưu nhật ký liên hệ thành công' });
     } catch (err: any) {
@@ -369,23 +417,33 @@ export function createAdminRepairRoutes(db: D1DatabaseLocal) {
     }
   });
 
-  // GET /:id/contact-logs - Retrieve contact history for ticket
-  router.get('/:id/contact-logs', (c) => {
+  router.get('/:id/contact-logs', async (c) => {
     const ticketId = Number(c.req.param('id'));
-    const logs = db.prepare(`
-      SELECT 
-        cl.*,
-        u.username as contacted_by_username,
-        u.full_name as contacted_by_name
-      FROM contact_logs cl
-      LEFT JOIN admin_users u ON cl.contacted_by = u.id
-      WHERE cl.ticket_id = ?
-      ORDER BY cl.id DESC
-    `).bind(ticketId).all<any>();
+    const { page, limit } = parsePagination((k) => c.req.query(k), 10);
+    const total =
+      (
+        await db
+          .prepare('SELECT COUNT(*) as total FROM contact_logs WHERE ticket_id = ?')
+          .bind(ticketId)
+          .first<{ total: number }>()
+      )?.total || 0;
+    const meta = buildPaginationMeta(total, page, limit);
+    const effectiveOffset = (meta.page - 1) * limit;
 
-    return c.json({ success: true, count: logs.results.length, logs: logs.results });
+    const logs = await db
+      .prepare(
+        `SELECT cl.*, u.username as contacted_by_username, u.full_name as contacted_by_name
+         FROM contact_logs cl
+         LEFT JOIN admin_users u ON cl.contacted_by = u.id
+         WHERE cl.ticket_id = ?
+         ORDER BY cl.id DESC
+         LIMIT ? OFFSET ?`
+      )
+      .bind(ticketId, limit, effectiveOffset)
+      .all<any>();
+
+    return c.json({ success: true, count: logs.results.length, ...meta, logs: logs.results });
   });
 
   return router;
 }
-

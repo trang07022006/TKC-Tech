@@ -135,10 +135,10 @@ describe('Giai đoạn 3: POST Phone Lookups, Deep Links & Comprehensive De-iden
     `).run();
 
     // 1. Export backup BEFORE anonymization to simulate older snapshot
-    exportBackupToFile(liveDbPath, backupPath, { unencrypted: true });
+    await exportBackupToFile(liveDbPath, backupPath, { unencrypted: true });
 
     // 2. Customer requests data deletion -> verify eligibility
-    const eligibility = privacyService.evaluatePartner(200);
+    const eligibility = await privacyService.evaluatePartner(200);
     expect(eligibility.isEligible).toBe(true);
 
     // 3. Execute anonymization
@@ -175,7 +175,7 @@ describe('Giai đoạn 3: POST Phone Lookups, Deep Links & Comprehensive De-iden
 
     // 4. Restore the OLDER backup into a fresh target DB
     // The restore must re-apply the anonymization from the tombstone so the old phone cannot resurrect!
-    restoreBackupFromFile(backupPath, restoredDbPath, liveDbPath);
+    await restoreBackupFromFile(backupPath, restoredDbPath, liveDbPath);
 
     const restoredDb = new D1DatabaseLocal(restoredDbPath);
     try {

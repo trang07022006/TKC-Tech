@@ -84,11 +84,21 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
     `).run(repHash, expiresFuture);
   });
 
+  const postPhone = (endpoint: string, phone: string, extraHeaders: Record<string, string> = {}) =>
+    app.request(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
+      body: JSON.stringify({ phone }),
+    });
+
   // =========================================================================
-  // PHẦN 1: TRA CỨU BẢO HÀNH BẰNG SĐT
+  // PHẦN 1: TRA CỨU BẢO HÀNH BẰNG SĐT (POST JSON, chặn GET lộ SĐT trên URL)
   // =========================================================================
   it('1. Tra cứu bảo hành: SĐT có 1 phiếu bảo hành -> trả về đúng 1 phiếu, che PII', async () => {
-    const res = await app.request('/api/public/warranty/phone?phone=0988111222');
+    const getBlocked = await app.request('/api/public/warranty/phone?phone=0988111222');
+    expect(getBlocked.status).toBe(405);
+
+    const res = await postPhone('/api/public/warranty/phone', '0988111222');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -114,7 +124,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   });
 
   it('2. Tra cứu bảo hành: SĐT có nhiều phiếu bảo hành -> trả về đầy đủ danh sách', async () => {
-    const res = await app.request('/api/public/warranty/phone?phone=0988333444');
+    const res = await postPhone('/api/public/warranty/phone', '0988333444');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -124,7 +134,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   });
 
   it('3. Tra cứu bảo hành: Chuẩn hóa SĐT dạng +84 và khoảng trắng (ví dụ: +84 988 111 222)', async () => {
-    const res = await app.request('/api/public/warranty/phone?phone=%2B84%20988%20111%20222');
+    const res = await postPhone('/api/public/warranty/phone', '+84 988 111 222');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -134,7 +144,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   });
 
   it('4. Tra cứu bảo hành: SĐT không có hồ sơ -> trả về count = 0, không crash', async () => {
-    const res = await app.request('/api/public/warranty/phone?phone=0988555666');
+    const res = await postPhone('/api/public/warranty/phone', '0988555666');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -144,7 +154,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   });
 
   it('5. Tra cứu bảo hành: Nhập sai định dạng -> trả về 400', async () => {
-    const res = await app.request('/api/public/warranty/phone?phone=abc098');
+    const res = await postPhone('/api/public/warranty/phone', 'abc098');
     expect(res.status).toBe(400);
 
     const data = await res.json();
@@ -155,7 +165,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   // PHẦN 2: THEO DÕI SỬA CHỮA BẰNG SĐT
   // =========================================================================
   it('6. Theo dõi sửa chữa: SĐT có 1 phiếu sửa -> trả về thiết bị, ngày tiếp nhận, tiến độ, ngày hẹn', async () => {
-    const res = await app.request('/api/public/repair/phone?phone=0988111222');
+    const res = await postPhone('/api/public/repair/phone', '0988111222');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -181,7 +191,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
 
   it('7. Theo dõi sửa chữa: Một SĐT có nhiều máy sửa -> danh sách ưu tiên phiếu ĐANG XỬ LÝ lên đầu!', async () => {
     // Customer 2 (0988333444) có 2 phiếu: SC-2026-0002 (DELIVERED) và SC-2026-0003 (REPAIRING)
-    const res = await app.request('/api/public/repair/phone?phone=0988333444');
+    const res = await postPhone('/api/public/repair/phone', '0988333444');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -201,7 +211,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   });
 
   it('8. Theo dõi sửa chữa: Chuẩn hóa SĐT dạng +84 và xử lý khoảng trắng (ví dụ: +84 988 333 444)', async () => {
-    const res = await app.request('/api/public/repair/phone?phone=%2B84%20988%20333%20444');
+    const res = await postPhone('/api/public/repair/phone', '+84 988 333 444');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -212,7 +222,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
 
   it('9. Theo dõi sửa chữa: Không tìm gần đúng hoặc trả hồ sơ của số khác (Exact Match)', async () => {
     // SĐT nhập: 0988333445 (chỉ khác số cuối so với 0988333444) -> PHẢI trả về 0 kết quả
-    const res = await app.request('/api/public/repair/phone?phone=0988333445');
+    const res = await postPhone('/api/public/repair/phone', '0988333445');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -222,7 +232,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   });
 
   it('10. Theo dõi sửa chữa: SĐT không có hồ sơ sửa máy -> trả về count = 0, không báo lỗi', async () => {
-    const res = await app.request('/api/public/repair/phone?phone=0988555666');
+    const res = await postPhone('/api/public/repair/phone', '0988555666');
     expect(res.status).toBe(200);
 
     const data = await res.json();
@@ -232,7 +242,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
   });
 
   it('11. Theo dõi sửa chữa: Nhập sai định dạng -> báo lỗi 400 INVALID_PHONE', async () => {
-    const res = await app.request('/api/public/repair/phone?phone=12345');
+    const res = await postPhone('/api/public/repair/phone', '12345');
     expect(res.status).toBe(400);
 
     const data = await res.json();
@@ -241,7 +251,7 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
 
   it('12. Tra cứu bằng SĐT chỉ cho phép xem tiến độ; KHÔNG cho sửa hồ sơ hoặc duyệt báo giá', async () => {
     // Endpoint tra cứu công khai bằng SĐT chỉ trả về tiến độ đọc
-    const res = await app.request('/api/public/repair/phone?phone=0988333444');
+    const res = await postPhone('/api/public/repair/phone', '0988333444');
     const data = await res.json();
 
     expect(data.notice).toContain('Tra cứu bằng số điện thoại ở chế độ chỉ đọc tiến độ');
@@ -252,14 +262,14 @@ describe('Public Customer Tracking: Synchronized Phone & QR Tracking Isolation',
 
   it('13. Giới hạn lượt tra cứu (Rate limiting): Trả về 429 khi tra cứu liên tục vượt quá 10 lần/phút', async () => {
     for (let i = 0; i < 10; i++) {
-      const res = await app.request('/api/public/repair/phone?phone=0988111222', {
-        headers: { 'cf-connecting-ip': '203.0.113.199' },
+      const res = await postPhone('/api/public/repair/phone', '0988111222', {
+        'cf-connecting-ip': '203.0.113.199',
       });
       expect(res.status).toBe(200);
     }
 
-    const blockedRes = await app.request('/api/public/repair/phone?phone=0988111222', {
-      headers: { 'cf-connecting-ip': '203.0.113.199' },
+    const blockedRes = await postPhone('/api/public/repair/phone', '0988111222', {
+      'cf-connecting-ip': '203.0.113.199',
     });
     expect(blockedRes.status).toBe(429);
     const blockedData = await blockedRes.json();

@@ -29,7 +29,7 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     }
   });
 
-  it('1. Unified DB config resolves environment correctly and detects uninitialized DBs', () => {
+  it('1. Unified DB config resolves environment correctly and detects uninitialized DBs', async () => {
     const devPath = resolveDatabasePath();
     expect(devPath).toContain('tkc_tech_dev.db');
 
@@ -41,11 +41,11 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     expect(uninit.isInitialized).toBe(false);
 
     // Attempting backup on non-existent database must halt immediately
-    expect(() => {
+    await expect(
       exportBackupToFile(path.join(testDir, 'non_existent.db'), backupEncPath, {
         encryptionKey: secretKey,
-      });
-    }).toThrow(/LỖI SAO LƯU/);
+      })
+    ).rejects.toThrow(/LỖI SAO LƯU/);
   });
 
   it('2. Consistent Point-in-time Snapshot & AES-256-GCM Encryption with SHA-256 Checksum', async () => {
@@ -55,7 +55,7 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     await runSeed(liveDb);
     liveDb.close();
 
-    const summary = exportBackupToFile(sourceDbPath, backupEncPath, {
+    const summary = await exportBackupToFile(sourceDbPath, backupEncPath, {
       encryptionKey: secretKey,
     });
 
@@ -78,7 +78,7 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     await runSeed(liveDb);
     liveDb.close();
 
-    exportBackupToFile(sourceDbPath, backupEncPath, {
+    await exportBackupToFile(sourceDbPath, backupEncPath, {
       encryptionKey: secretKey,
     });
 
@@ -89,11 +89,11 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     rawEnc.ciphertext = tampered;
     fs.writeFileSync(backupEncPath, JSON.stringify(rawEnc), 'utf-8');
 
-    expect(() => {
+    await expect(
       restoreBackupFromFile(backupEncPath, targetDbPath, undefined, {
         decryptionKey: secretKey,
-      });
-    }).toThrow(/LỖI TOÀN VẸN/);
+      })
+    ).rejects.toThrow(/LỖI TOÀN VẸN/);
   });
 
   it('4. Full Disaster Recovery Drill: Restores encrypted backup to clean DB and verifies 100% parity', async () => {
@@ -105,12 +105,12 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
 
     // 2. Export encrypted backup
     const startTime = Date.now();
-    exportBackupToFile(sourceDbPath, backupEncPath, {
+    await exportBackupToFile(sourceDbPath, backupEncPath, {
       encryptionKey: secretKey,
     });
 
     // 3. Restore to target database (simulating brand-new clean machine)
-    const restoreResult = restoreBackupFromFile(backupEncPath, targetDbPath, undefined, {
+    const restoreResult = await restoreBackupFromFile(backupEncPath, targetDbPath, undefined, {
       decryptionKey: secretKey,
     });
     const recoveryDurationMs = Date.now() - startTime;
@@ -120,7 +120,7 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     expect(recoveryDurationMs).toBeLessThan(5000); // RTO well below 5 seconds for local database
 
     // 4. Run automated parity audit across all 14 business and financial indexes
-    const parityResult = verifyRestoredDatabase(sourceDbPath, targetDbPath);
+    const parityResult = await verifyRestoredDatabase(sourceDbPath, targetDbPath);
     expect(parityResult.fkErrorsCount).toBe(0);
     expect(parityResult.isMatch).toBe(true);
 
@@ -137,7 +137,7 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     await runSeed(liveDb);
     liveDb.close();
 
-    exportBackupToFile(sourceDbPath, backupEncPath, {
+    await exportBackupToFile(sourceDbPath, backupEncPath, {
       encryptionKey: secretKey,
     });
 
@@ -145,15 +145,15 @@ describe('Giai đoạn 1: Database Resolution, Consistent Backup & Encrypted Res
     fs.writeFileSync(targetDbPath, 'existing active database content', 'utf-8');
 
     // Without force -> must throw protection error
-    expect(() => {
+    await expect(
       restoreBackupFromFile(backupEncPath, targetDbPath, undefined, {
         decryptionKey: secretKey,
         forceOverwrite: false,
-      });
-    }).toThrow(/LỖI BẢO VỆ/);
+      })
+    ).rejects.toThrow(/LỖI BẢO VỆ/);
 
     // With force -> succeeds
-    const res = restoreBackupFromFile(backupEncPath, targetDbPath, undefined, {
+    const res = await restoreBackupFromFile(backupEncPath, targetDbPath, undefined, {
       decryptionKey: secretKey,
       forceOverwrite: true,
     });

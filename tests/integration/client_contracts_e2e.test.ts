@@ -153,7 +153,7 @@ describe('Real Client API Contracts, Money Invariants & Warranty Edge Cases (N01
       items: [{ item_id: 1, quantity: 5, unit_cost: 100000 }],
     });
     expect(res.success).toBe(true);
-    expect(inv.getPartStockBalance(1).totalQty).toBe(5);
+    expect((await inv.getPartStockBalance(1)).totalQty).toBe(5);
   });
 
   it('N04: repair intake preserves submitted device, fault, condition, promise date, and contact_phone', async () => {
@@ -230,7 +230,7 @@ describe('Real Client API Contracts, Money Invariants & Warranty Edge Cases (N01
     });
     const res = await repairApi.issueParts({ ticket_id: ticketId, item_id: 1, quantity: 1 });
     expect(res.success).toBe(true);
-    expect(inv.getPartStockBalance(1).totalQty).toBe(1);
+    expect((await inv.getPartStockBalance(1)).totalQty).toBe(1);
   });
 
   it('N07: internal transfer decreases source cash and preserves total funds', async () => {
@@ -247,9 +247,9 @@ describe('Real Client API Contracts, Money Invariants & Warranty Edge Cases (N01
 
   it('N08: collecting full debt preserves recognized sales revenue and gross profit', async () => {
     await deliveredOrder();
-    const before = reports.generateFinancialPnLReport('2026-11-01', '2026-11-30');
+    const before = await reports.generateFinancialPnLReport('2026-11-01', '2026-11-30');
     await reports.collectCustomerDebt({ partnerId: 1, accountId: 1, amount: 20000000, date: '2026-11-15', userId: 1 });
-    const after = reports.generateFinancialPnLReport('2026-11-01', '2026-11-30');
+    const after = await reports.generateFinancialPnLReport('2026-11-01', '2026-11-30');
     expect({
       beforeGrossProfit: before.grossProfit,
       afterGrossProfit: after.grossProfit,
@@ -350,7 +350,11 @@ describe('Real Client API Contracts, Money Invariants & Warranty Edge Cases (N01
     // 1. Future start date must NOT be reported as active ("Còn hiệu lực")
     db.getRawDb().prepare("UPDATE warranty_entitlements SET start_date='2026-12-01'").run();
     resetRateLimits();
-    const futureRes = await app.request('/api/public/warranty/phone?phone=0900000001');
+    const futureRes = await app.request('/api/public/warranty/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '0900000001' }),
+    });
     const futureJson = await futureRes.json();
     expect(futureJson.warranties[0].is_valid).toBe(false);
     expect(futureJson.warranties[0].status_label).toBe('Chưa đến ngày hiệu lực');
@@ -358,7 +362,11 @@ describe('Real Client API Contracts, Money Invariants & Warranty Edge Cases (N01
     // 2. SUSPENDED must NOT set is_valid = true; marks is_claim_protected = true
     db.getRawDb().prepare("UPDATE warranty_entitlements SET status='SUSPENDED', start_date='2026-11-15'").run();
     resetRateLimits();
-    const suspRes = await app.request('/api/public/warranty/phone?phone=0900000001');
+    const suspRes = await app.request('/api/public/warranty/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '0900000001' }),
+    });
     const suspJson = await suspRes.json();
     expect(suspJson.warranties[0].is_valid).toBe(false);
     expect(suspJson.warranties[0].is_claim_protected).toBe(true);
@@ -368,7 +376,11 @@ describe('Real Client API Contracts, Money Invariants & Warranty Edge Cases (N01
     db.getRawDb().prepare("UPDATE warranty_entitlements SET status='ACTIVE'").run();
     vi.setSystemTime(new Date('2027-11-16T00:30:00+07:00'));
     resetRateLimits();
-    const expiredPhoneRes = await app.request('/api/public/warranty/phone?phone=0900000001');
+    const expiredPhoneRes = await app.request('/api/public/warranty/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '0900000001' }),
+    });
     const expiredPhoneJson = await expiredPhoneRes.json();
     expect(expiredPhoneRes.status).toBe(200);
     expect(expiredPhoneJson.warranties[0].is_valid).toBe(false);

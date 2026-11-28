@@ -7,14 +7,25 @@ export const VIETNAM_OFFSET_HOURS = 7;
 /**
  * Returns today's date in Vietnam Time as YYYY-MM-DD
  */
-export function getVietnamTodayStr(): string {
+export function getVietnamTodayStr(now: Date = new Date()): string {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: VIETNAM_TIMEZONE,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   });
-  return formatter.format(new Date());
+  return formatter.format(now);
+}
+
+/**
+ * Calculates milliseconds until the next 00:00:05 in Vietnam Time (UTC+7).
+ * Used by daily background jobs that must trigger right after 00:00 Vietnam midnight.
+ */
+export function msUntilNextVietnamMidnight(now: Date = new Date(), bufferSeconds = 5): number {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const vnShiftedMs = now.getTime() + VIETNAM_OFFSET_HOURS * 3600 * 1000;
+  const elapsedTodayMs = ((vnShiftedMs % dayMs) + dayMs) % dayMs;
+  return dayMs - elapsedTodayMs + Math.max(0, bufferSeconds) * 1000;
 }
 
 /**

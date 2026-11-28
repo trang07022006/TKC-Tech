@@ -32,7 +32,7 @@ describe('Phase 2: Inventory Ledger, Pin Stock Audit & Location Transfer (KT05, 
       parts: [{ item_id: 1, quantity: 20, unit_cost: 200000 }],
     });
 
-    let balance = invService.getPartStockBalance(1);
+    let balance = await invService.getPartStockBalance(1);
     expect(balance.totalQty).toBe(20);
 
     // 2. Nhập mua: 30 viên, giá 220.000 đ/viên = 6.600.000 đ
@@ -45,7 +45,7 @@ describe('Phase 2: Inventory Ledger, Pin Stock Audit & Location Transfer (KT05, 
       VALUES (10, '2026-11-05', 1, 'MAIN_STORE', 30, 6600000, 50);
     `);
 
-    balance = invService.getPartStockBalance(1);
+    balance = await invService.getPartStockBalance(1);
     expect(balance.totalQty).toBe(50);
     expect(balance.totalCost).toBe(10600000);
 
@@ -77,7 +77,7 @@ describe('Phase 2: Inventory Ledger, Pin Stock Audit & Location Transfer (KT05, 
     `);
 
     // Cuối kỳ tính theo sổ sách = 30 viên
-    balance = invService.getPartStockBalance(1);
+    balance = await invService.getPartStockBalance(1);
     expect(balance.totalQty).toBe(30);
 
     // Bảng chi tiết từng loại xuất đối chiếu riêng
@@ -105,7 +105,7 @@ describe('Phase 2: Inventory Ledger, Pin Stock Audit & Location Transfer (KT05, 
       VALUES (20, '2026-11-01', 1, 'MAIN_STORE', 30, 6000000, 30);
     `);
 
-    expect(invService.getPartStockBalance(1).totalQty).toBe(30);
+    expect((await invService.getPartStockBalance(1)).totalQty).toBe(30);
 
     // Physical count is 29 (missing 1 pin, diff = -1)
     const auditRes = await invService.recordStockAuditAdjustment({
@@ -122,7 +122,7 @@ describe('Phase 2: Inventory Ledger, Pin Stock Audit & Location Transfer (KT05, 
     expect(auditRes.diffQty).toBe(-1);
 
     // Stock after audit adjustment is 29
-    expect(invService.getPartStockBalance(1).totalQty).toBe(29);
+    expect((await invService.getPartStockBalance(1)).totalQty).toBe(29);
   });
 
   it('KT25 & TH25: Location transfer between MAIN_STORE and COUNTER cancels out in store-wide total', async () => {

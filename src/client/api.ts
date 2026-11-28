@@ -14,23 +14,50 @@ export interface ApiError {
   message?: string;
 }
 
-export function getToken(): string | null {
-  return localStorage.getItem('tkc_token');
+let inMemoryCsrfToken: string | null = null;
+
+// Client-side GET request deduplication & short TTL cache (invalidated immediately on any write/logout)
+const CLIENT_GET_CACHE_TTL_MS = 5_000;
+const MAX_CLIENT_CACHE_ENTRIES = 128;
+const clientGetCache = new Map<string, { data: unknown; expiresAt: number }>();
+const inFlightGetRequests = new Map<string, Promise<unknown>>();
+
+export function invalidateClientQueryCache() {
+  clientGetCache.clear();
+  inFlightGetRequests.clear();
 }
 
-export function setToken(token: string) {
-  localStorage.setItem('tkc_token', token);
+export function getCsrfToken(): string | null {
+  return inMemoryCsrfToken;
+}
+
+export function setCsrfToken(csrfToken: string | null) {
+  inMemoryCsrfToken = csrfToken || null;
+}
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem('tkc_token');
+  } catch {
+    return null;
+  }
 }
 
 export function clearAuth() {
-  localStorage.removeItem('tkc_token');
-  localStorage.removeItem('tkc_user');
+  inMemoryCsrfToken = null;
+  invalidateClientQueryCache();
+  try {
+    localStorage.removeItem('tkc_token');
+    localStorage.removeItem('tkc_user');
+  } catch {
+    // Ignore storage error
+  }
 }
 
 export function getCurrentUser() {
-  const saved = localStorage.getItem('tkc_user');
-  if (!saved) return null;
   try {
+    const saved = localStorage.getItem('tkc_user');
+    if (!saved) return null;
     return JSON.parse(saved);
   } catch {
     return null;
@@ -39,13 +66,34 @@ export function getCurrentUser() {
 
 /**
  * Core authenticated fetch function.
- * Never auto-authenticates or bundles demo credentials (F01).
+ * Browser sessions authenticate via HttpOnly SameSite=Strict cookie + in-memory X-CSRF-Token
+ * (no session token stored in localStorage). Legacy Bearer header is attached only if an automated
+ * test harness explicitly populates tkc_token.
  */
 export async function apiFetch<T = any>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
   const token = getToken();
+  const method = (options.method || 'GET').toUpperCase();
+  const isCacheableGet =
+    method === 'GET' &&
+    !options.signal &&
+    !path.startsWith('/api/auth/') &&
+    !path.includes('/backup/');
+
+  if (isCacheableGet) {
+    const cached = clientGetCache.get(path);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T;
+    }
+    const existingFlight = inFlightGetRequests.get(path);
+    if (existingFlight) {
+      return existingFlight as Promise<T>;
+    }
+  } else if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    invalidateClientQueryCache();
+  }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -56,54 +104,125 @@ export async function apiFetch<T = any>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const method = (options.method || 'GET').toUpperCase();
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !headers['Idempotency-Key']) {
-    headers['Idempotency-Key'] = `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    if (inMemoryCsrfToken && !headers['X-CSRF-Token']) {
+      headers['X-CSRF-Token'] = inMemoryCsrfToken;
+    }
+    if (!headers['Idempotency-Key']) {
+      headers['Idempotency-Key'] = `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
   }
 
-  const res = await fetch(path, {
-    ...options,
-    headers,
+  const executeFetch = async (): Promise<T> => {
+    const res = await fetch(path, {
+      ...options,
+      credentials: 'same-origin',
+      headers,
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    let data: any = null;
+    if (contentType.includes('application/json')) {
+      data = await res.json();
+    } else {
+      const rawText = await res.text();
+      if (path.startsWith('/api') && rawText.trim().startsWith('<')) {
+        const htmlErr = new Error(
+          `Máy chủ API không phản hồi định dạng JSON (HTTP ${res.status}). Vui lòng kiểm tra dịch vụ Node backend đang chạy cùng tên miền.`
+        ) as Error & { status: number; raw: any };
+        htmlErr.status = res.status || 502;
+        htmlErr.raw = rawText;
+        throw htmlErr;
+      }
+      data = rawText;
+    }
+
+    if (!res.ok) {
+      const errorMsg =
+        data?.detail || data?.error || data?.message || `Lỗi hệ thống (${res.status})`;
+      const err = new Error(errorMsg) as Error & { status: number; raw: any };
+      err.status = res.status;
+      err.raw = data;
+      throw err;
+    }
+
+    if (isCacheableGet) {
+      if (clientGetCache.size >= MAX_CLIENT_CACHE_ENTRIES) {
+        const oldestKey = clientGetCache.keys().next().value;
+        if (oldestKey !== undefined) clientGetCache.delete(oldestKey);
+      }
+      clientGetCache.set(path, { data, expiresAt: Date.now() + CLIENT_GET_CACHE_TTL_MS });
+    }
+
+    return data as T;
+  };
+
+  if (!isCacheableGet) {
+    return executeFetch();
+  }
+
+  const promise = executeFetch().finally(() => {
+    inFlightGetRequests.delete(path);
   });
-
-  const contentType = res.headers.get('content-type') || '';
-  let data: any = null;
-  if (contentType.includes('application/json')) {
-    data = await res.json();
-  } else {
-    data = await res.text();
-  }
-
-  if (!res.ok) {
-    const errorMsg =
-      data?.detail || data?.error || data?.message || `Lỗi hệ thống (${res.status})`;
-    const err = new Error(errorMsg) as Error & { status: number; raw: any };
-    err.status = res.status;
-    err.raw = data;
-    throw err;
-  }
-
-  return data as T;
+  inFlightGetRequests.set(path, promise);
+  return promise;
 }
+
+export const publicApi = {
+  getStoreInfo: () =>
+    apiFetch<{
+      success: boolean;
+      store: { name: string; tagline: string; phone: string; address: string };
+    }>('/api/public/store-info'),
+};
 
 export const authApi = {
   login: (username: string, password: string) =>
-    apiFetch<{ token: string; user: { id: number; username: string; full_name: string; status: string } }>(
-      '/api/auth/login',
-      { method: 'POST', body: JSON.stringify({ username, password }) }
-    ),
+    apiFetch<{
+      token: string;
+      csrfToken?: string;
+      user: { id: number; username: string; full_name: string; status: string };
+    }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   logout: () =>
     apiFetch<{ success: boolean; message: string }>('/api/auth/logout', { method: 'POST' }),
   me: () =>
-    apiFetch<{ user: { id: number; username: string; full_name: string; status: string } }>('/api/auth/me'),
+    apiFetch<{
+      csrfToken?: string;
+      user: { id: number; username: string; full_name: string; status: string };
+    }>('/api/auth/me'),
 };
 
 // ----------------------------------------------------
 // Specific Domain API Services
 // ----------------------------------------------------
 
+export interface PaginatedMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasNextPage?: boolean;
+  hasPrevPage?: boolean;
+  summary?: any;
+}
+
+function buildQuery(paramsObj?: Record<string, string | number | undefined | null>): string {
+  if (!paramsObj) return '';
+  const params = new URLSearchParams();
+  for (const [key, val] of Object.entries(paramsObj)) {
+    if (val !== undefined && val !== null && val !== '') {
+      params.append(key, String(val));
+    }
+  }
+  const s = params.toString();
+  return s ? `?${s}` : '';
+}
+
 export const salesApi = {
-  getOrders: () => apiFetch<{ success: boolean; count: number; orders: any[] }>(`${BASE_ADMIN}/orders`),
+  getOrders: (query?: { page?: number; limit?: number; status?: string; search?: string }) =>
+    apiFetch<{ success: boolean; count: number; orders: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/orders${buildQuery({ page: query?.page ?? 1, limit: query?.limit ?? 10, status: query?.status, search: query?.search })}`
+    ),
   createOrder: (payload: {
     customer_id: number;
     order_type: 'SALE' | 'DEPOSIT';
@@ -181,30 +300,56 @@ export const salesApi = {
 };
 
 export const inventoryApi = {
-  getDevices: (query?: { status?: string; ownership?: string; location?: string }) => {
-    const params = new URLSearchParams();
-    if (query?.status) params.append('status', query.status);
-    if (query?.ownership) params.append('ownership', query.ownership);
-    if (query?.location) params.append('location', query.location);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return apiFetch<{ success: boolean; count: number; devices: any[] }>(`${BASE_ADMIN}/inventory/devices${qs}`);
-  },
-  getItems: (query?: { category_id?: number; search?: string }) => {
-    const params = new URLSearchParams();
-    if (query?.category_id) params.append('category_id', String(query.category_id));
-    if (query?.search) params.append('search', query.search);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return apiFetch<{ success: boolean; count: number; items: any[] }>(`${BASE_ADMIN}/inventory/items${qs}`);
-  },
-  getLedger: (limit = 100) =>
-    apiFetch<{ success: boolean; count: number; ledger: any[] }>(`${BASE_ADMIN}/inventory/ledger?limit=${limit}`),
+  getDevices: (query?: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    ownership?: string;
+    location?: string;
+    search?: string;
+  }) =>
+    apiFetch<{ success: boolean; count: number; devices: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/inventory/devices${buildQuery({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        status: query?.status,
+        ownership: query?.ownership,
+        location: query?.location,
+        search: query?.search,
+      })}`
+    ),
+  getItems: (query?: { page?: number; limit?: number; category_id?: number; search?: string }) =>
+    apiFetch<{ success: boolean; count: number; items: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/inventory/items${buildQuery({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        category_id: query?.category_id,
+        search: query?.search,
+      })}`
+    ),
+  getLedger: (page = 1, limit = 10) =>
+    apiFetch<{ success: boolean; count: number; ledger: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/inventory/ledger${buildQuery({ page, limit })}`
+    ),
   recordPurchase: (payload: {
     supplier_id: number;
     receipt_date: string;
     total_amount: number;
     paid_amount: number;
     payment_method: 'CASH' | 'BANK_TRANSFER' | 'DEBT';
-    items: Array<{
+    devices?: Array<{
+      device_code?: string;
+      brand: string;
+      model_name: string;
+      imei1?: string;
+      imei2?: string;
+      color?: string;
+      capacity?: string;
+      notes?: string;
+      purchase_price: number;
+      appearance_grade?: 'NEW_SEAL' | '99%' | '95%' | 'FAULTY';
+    }>;
+    items?: Array<{
       item_id: number;
       quantity: number;
       unit_cost: number;
@@ -254,7 +399,15 @@ export const inventoryApi = {
 };
 
 export const repairApi = {
-  getTickets: () => apiFetch<{ success: boolean; count: number; tickets: any[] }>(`${BASE_ADMIN}/repairs`),
+  getTickets: (query?: { page?: number; limit?: number; status?: string; search?: string }) =>
+    apiFetch<{ success: boolean; count: number; tickets: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/repairs${buildQuery({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        status: query?.status,
+        search: query?.search,
+      })}`
+    ),
   getTicket: (id: number) => apiFetch<{ success: boolean; ticket: any }>(`${BASE_ADMIN}/repairs/${id}`),
   createTicket: (payload: {
     customer_id: number;
@@ -353,21 +506,32 @@ export const repairApi = {
       `${BASE_ADMIN}/repairs/${ticketId}/contact-log`,
       { method: 'POST', body: JSON.stringify(payload) }
     ),
-  getContactLogs: (ticketId: number) =>
-    apiFetch<{ success: boolean; count: number; logs: any[] }>(
-      `${BASE_ADMIN}/repairs/${ticketId}/contact-logs`
+  getContactLogs: (ticketId: number, page = 1, limit = 10) =>
+    apiFetch<{ success: boolean; count: number; logs: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/repairs/${ticketId}/contact-logs${buildQuery({ page, limit })}`
     ),
 };
 
 export const warrantyApi = {
-  getEntitlements: (query?: { search?: string; status?: string }) => {
-    const params = new URLSearchParams();
-    if (query?.search) params.append('search', query.search);
-    if (query?.status) params.append('status', query.status);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return apiFetch<{ success: boolean; count: number; entitlements: any[] }>(`${BASE_ADMIN}/warranties/entitlements${qs}`);
-  },
-  getClaims: () => apiFetch<{ success: boolean; count: number; claims: any[] }>(`${BASE_ADMIN}/warranties/claims`),
+  getEntitlements: (query?: { page?: number; limit?: number; search?: string; status?: string }) =>
+    apiFetch<{ success: boolean; count: number; entitlements: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/warranties/entitlements${buildQuery({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        search: query?.search,
+        status: query?.status,
+      })}`
+    ),
+  getClaims: (query?: { page?: number; limit?: number; search?: string; status?: string; tab?: string }) =>
+    apiFetch<{ success: boolean; count: number; claims: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/warranties/claims${buildQuery({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        search: query?.search,
+        status: query?.status,
+        tab: query?.tab,
+      })}`
+    ),
   createClaim: (payload: {
     entitlement_id: number;
     received_date: string;
@@ -419,8 +583,15 @@ export const warrantyApi = {
 
 export const financeApi = {
   getAccounts: () => apiFetch<{ success: boolean; count: number; accounts: any[] }>(`${BASE_ADMIN}/finance/accounts`),
-  getTransactions: (limit = 100) =>
-    apiFetch<{ success: boolean; count: number; transactions: any[] }>(`${BASE_ADMIN}/finance/transactions?limit=${limit}`),
+  getTransactions: (queryOrLimit?: { page?: number; limit?: number; search?: string } | number) => {
+    const query =
+      typeof queryOrLimit === 'number'
+        ? { page: 1, limit: queryOrLimit }
+        : { page: queryOrLimit?.page ?? 1, limit: queryOrLimit?.limit ?? 10, search: queryOrLimit?.search };
+    return apiFetch<{ success: boolean; count: number; transactions: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/finance/transactions${buildQuery(query)}`
+    );
+  },
   transferFunds: (payload: {
     from_account_id: number;
     to_account_id: number;
@@ -431,8 +602,17 @@ export const financeApi = {
       `${BASE_ADMIN}/finance/transfer`,
       { method: 'POST', body: JSON.stringify(payload) }
     ),
-  getDebts: () => apiFetch<{ success: boolean; count: number; debts: any[] }>(`${BASE_ADMIN}/finance/debts`),
+  getDebts: (query?: { page?: number; limit?: number; type?: string; search?: string }) =>
+    apiFetch<{ success: boolean; count: number; debts: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/finance/debts${buildQuery({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        type: query?.type,
+        search: query?.search,
+      })}`
+    ),
   collectDebt: (payload: {
+    debt_id?: number;
     partner_id: number;
     amount: number;
     debt_type: 'RECEIVABLE' | 'PAYABLE';
@@ -443,21 +623,37 @@ export const financeApi = {
       `${BASE_ADMIN}/finance/debts/collect`,
       { method: 'POST', body: JSON.stringify(payload) }
     ),
-  getPnL: (startDate?: string, endDate?: string) => {
-    const params = new URLSearchParams();
-    if (startDate) params.append('startDate', startDate);
-    if (endDate) params.append('endDate', endDate);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return apiFetch<{ success: boolean; pnl: any }>(`${BASE_ADMIN}/finance/pnl${qs}`);
-  },
-  getNXT: (startDate?: string, endDate?: string) => {
-    const params = new URLSearchParams();
-    if (startDate) params.append('startDate', startDate);
-    if (endDate) params.append('endDate', endDate);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return apiFetch<{ success: boolean; nxt: { items: any[]; devices: any[] } }>(`${BASE_ADMIN}/finance/nxt${qs}`);
-  },
-  getPeriods: () => apiFetch<{ success: boolean; count: number; periods: any[] }>(`${BASE_ADMIN}/finance/periods`),
+  getPnL: (startDate?: string, endDate?: string) =>
+    apiFetch<{ success: boolean; pnl: any }>(
+      `${BASE_ADMIN}/finance/pnl${buildQuery({ startDate, endDate })}`
+    ),
+  getNXT: (
+    startDate?: string,
+    endDate?: string,
+    opts?: { itemsPage?: number; devicesPage?: number; limit?: number }
+  ) =>
+    apiFetch<{
+      success: boolean;
+      nxt: {
+        items: any[];
+        devices: any[];
+        itemsPagination?: PaginatedMeta;
+        devicesPagination?: PaginatedMeta;
+        totalRows?: number;
+      };
+    }>(
+      `${BASE_ADMIN}/finance/nxt${buildQuery({
+        startDate,
+        endDate,
+        itemsPage: opts?.itemsPage ?? 1,
+        devicesPage: opts?.devicesPage ?? 1,
+        limit: opts?.limit ?? 10,
+      })}`
+    ),
+  getPeriods: (query?: { page?: number; limit?: number }) =>
+    apiFetch<{ success: boolean; count: number; periods: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/finance/periods${buildQuery({ page: query?.page ?? 1, limit: query?.limit ?? 10 })}`
+    ),
   lockPeriod: (payload: { period_name: string; start_date: string; end_date: string }) =>
     apiFetch<{ success: boolean; message: string }>(
       `${BASE_ADMIN}/finance/periods/lock`,
@@ -471,14 +667,24 @@ export const financeApi = {
 };
 
 export const partnersApi = {
-  getPartners: (query?: { is_customer?: number; is_supplier?: number; is_contractor?: number }) => {
-    const params = new URLSearchParams();
-    if (query?.is_customer !== undefined) params.append('is_customer', String(query.is_customer));
-    if (query?.is_supplier !== undefined) params.append('is_supplier', String(query.is_supplier));
-    if (query?.is_contractor !== undefined) params.append('is_contractor', String(query.is_contractor));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return apiFetch<{ success: boolean; count: number; partners: any[] }>(`${BASE_ADMIN}/partners${qs}`);
-  },
+  getPartners: (query?: {
+    page?: number;
+    limit?: number;
+    is_customer?: number;
+    is_supplier?: number;
+    is_contractor?: number;
+    search?: string;
+  }) =>
+    apiFetch<{ success: boolean; count: number; partners: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/partners${buildQuery({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 10,
+        is_customer: query?.is_customer,
+        is_supplier: query?.is_supplier,
+        is_contractor: query?.is_contractor,
+        search: query?.search,
+      })}`
+    ),
   createPartner: (payload: {
     partner_name: string;
     phone?: string;
@@ -495,6 +701,16 @@ export const partnersApi = {
 };
 
 export const settingsApi = {
+  getNotifications: () =>
+    apiFetch<{
+      success: boolean;
+      openClaims: any[];
+      actionableRepairs: any[];
+      depositOrders: any[];
+      lowStockCount: number;
+      firstLowStock: any | null;
+      openDebtCount: number;
+    }>(`${BASE_ADMIN}/settings/notifications`),
   getStore: () => apiFetch<{ success: boolean; store: any }>(`${BASE_ADMIN}/settings/store`),
   updateStore: (payload: {
     name: string;
@@ -526,18 +742,37 @@ export const settingsApi = {
       `${BASE_ADMIN}/settings/change-password`,
       { method: 'POST', body: JSON.stringify(payload) }
     ),
-  exportBackup: () => apiFetch<{ success: boolean; schema_version: number; timestamp: string; tables: Record<string, any[]> }>(`${BASE_ADMIN}/settings/backup/export`),
+  exportBackup: (passphrase: string) =>
+    apiFetch<{
+      success: boolean;
+      format: 'TKC_ENCRYPTED_BACKUP_V1';
+      cipher: 'aes-256-gcm';
+      kdf: 'scrypt' | 'pbkdf2-sha256';
+      salt: string;
+      iv: string;
+      tag: string;
+      ciphertext: string;
+      sha256: string;
+      createdAt: string;
+    }>(`${BASE_ADMIN}/settings/backup/export`, {
+      method: 'POST',
+      body: JSON.stringify({ passphrase }),
+    }),
   runBackupDrill: () =>
     apiFetch<{
       success: boolean;
       status: string;
+      drill_mode?: 'LOCAL_ISOLATED_SQLITE' | 'D1_CRYPTO_AND_INTEGRITY_VERIFY';
       tested_at: string;
       exported_tables: number;
       restored_tables: number;
+      fk_violations?: number;
+      sha256?: string;
+      cipher?: string;
       row_parity_verified: boolean;
       anonymized_pii_preserved: boolean;
       total_rows: number;
-      details: string;
+      details: any;
     }>(`${BASE_ADMIN}/settings/backup/drill`, { method: 'POST' }),
   checkPrivacy: (query: string) =>
     apiFetch<{ eligible: boolean; customerName: string; phone: string; customerId: number; reasons: string[] }>(
@@ -549,6 +784,51 @@ export const settingsApi = {
       `${BASE_ADMIN}/settings/privacy/anonymize`,
       { method: 'POST', body: JSON.stringify({ partner_id: customerId, reason }) }
     ),
-  getAuditLogs: (limit = 50) =>
-    apiFetch<{ success: boolean; count: number; logs: any[] }>(`${BASE_ADMIN}/settings/audit-logs?limit=${limit}`),
+  getAuditLogs: (queryOrLimit?: { page?: number; limit?: number; search?: string } | number) => {
+    const query =
+      typeof queryOrLimit === 'number'
+        ? { page: 1, limit: queryOrLimit }
+        : { page: queryOrLimit?.page ?? 1, limit: queryOrLimit?.limit ?? 10, search: queryOrLimit?.search };
+    return apiFetch<{ success: boolean; count: number; logs: any[] } & PaginatedMeta>(
+      `${BASE_ADMIN}/settings/audit-logs${buildQuery(query)}`
+    );
+  },
+  getExchangeRates: () =>
+    apiFetch<{
+      success: boolean;
+      settings: {
+        usdVnd: number;
+        twdVnd: number;
+        vnDate: string;
+        updatedAt: string;
+        source: string;
+        hasApiKey: boolean;
+        maskedApiKey: string;
+        usingEnvKey: boolean;
+        spreadsheetId: string;
+        sheetRange: string;
+        csvUrl: string;
+      };
+    }>(`${BASE_ADMIN}/settings/exchange-rates`),
+  updateExchangeRates: (payload: {
+    apiKey?: string;
+    clearApiKey?: boolean;
+    spreadsheetId?: string;
+    sheetRange?: string;
+    csvUrl?: string;
+  }) =>
+    apiFetch<{ success: boolean; message: string; settings: any }>(
+      `${BASE_ADMIN}/settings/exchange-rates`,
+      { method: 'PUT', body: JSON.stringify(payload) }
+    ),
+  syncExchangeRates: (payload?: {
+    apiKey?: string;
+    spreadsheetId?: string;
+    sheetRange?: string;
+    csvUrl?: string;
+  }) =>
+    apiFetch<{ success: boolean; message: string; rates: any; settings: any }>(
+      `${BASE_ADMIN}/settings/exchange-rates/sync`,
+      { method: 'POST', body: JSON.stringify(payload || {}) }
+    ),
 };

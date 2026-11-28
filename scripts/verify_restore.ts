@@ -5,7 +5,7 @@ import { D1DatabaseLocal } from '../src/server/db/d1_adapter';
 import { BackupService } from '../src/server/services/backup_service';
 import { resolveDatabasePath } from '../src/server/db/db_config';
 
-export function verifyRestoredDatabase(sourceDbPath: string, targetDbPath: string) {
+export async function verifyRestoredDatabase(sourceDbPath: string, targetDbPath: string) {
   if (!fs.existsSync(sourceDbPath)) {
     throw new Error(`Cơ sở dữ liệu nguồn không tồn tại: ${sourceDbPath}`);
   }
@@ -25,7 +25,7 @@ export function verifyRestoredDatabase(sourceDbPath: string, targetDbPath: strin
 
     // 2. Run parity checks across tables and financial sums
     const service = new BackupService(srcDb);
-    const parity = service.verifyParity(dstDb);
+    const parity = await service.verifyParity(dstDb);
 
     return {
       isMatch: parity.isMatch,
@@ -65,32 +65,34 @@ if (isDirectRun) {
     process.exit(1);
   }
 
-  try {
-    const result = verifyRestoredDatabase(srcPath, path.resolve(targetArg));
-    console.log(`\n=== BẢNG ĐỐI SOÁT PHỤC HỒI DỮ LIỆU ===`);
-    console.log(`Nguồn: ${srcPath}`);
-    console.log(`Đích:  ${path.resolve(targetArg)}`);
-    console.log(`-----------------------------------------------------`);
-    console.log(`Chỉ mục kiểm tra              | Nguồn     | Đích      | Kết quả`);
-    console.log(`-----------------------------------------------------`);
+  (async () => {
+    try {
+      const result = await verifyRestoredDatabase(srcPath, path.resolve(targetArg));
+      console.log(`\n=== BẢNG ĐỐI SOÁT PHỤC HỒI DỮ LIỆU ===`);
+      console.log(`Nguồn: ${srcPath}`);
+      console.log(`Đích:  ${path.resolve(targetArg)}`);
+      console.log(`-----------------------------------------------------`);
+      console.log(`Chỉ mục kiểm tra              | Nguồn     | Đích      | Kết quả`);
+      console.log(`-----------------------------------------------------`);
 
-    for (const [key, val] of Object.entries(result.details)) {
-      const match = val.src === val.dst;
-      const status = match ? '✓ Khớp' : '✗ LỆCH';
-      console.log(
-        `${key.padEnd(30)} | ${String(val.src).padStart(9)} | ${String(val.dst).padStart(9)} | ${status}`
-      );
-    }
+      for (const [key, val] of Object.entries(result.details)) {
+        const match = val.src === val.dst;
+        const status = match ? '✓ Khớp' : '✗ LỆCH';
+        console.log(
+          `${key.padEnd(30)} | ${String(val.src).padStart(9)} | ${String(val.dst).padStart(9)} | ${status}`
+        );
+      }
 
-    console.log(`-----------------------------------------------------`);
-    console.log(`Kiểm tra khóa ngoại: 0 vi phạm`);
-    console.log(`Kết luận: ${result.isMatch ? '✓ ĐẠT - Khớp 100% dữ liệu và dòng tiền' : '✗ KHÔNG ĐẠT'}\n`);
+      console.log(`-----------------------------------------------------`);
+      console.log(`Kiểm tra khóa ngoại: 0 vi phạm`);
+      console.log(`Kết luận: ${result.isMatch ? '✓ ĐẠT - Khớp 100% dữ liệu và dòng tiền' : '✗ KHÔNG ĐẠT'}\n`);
 
-    if (!result.isMatch) {
+      if (!result.isMatch) {
+        process.exit(1);
+      }
+    } catch (err: any) {
+      console.error(`✗ Lỗi đối soát: ${err.message}`);
       process.exit(1);
     }
-  } catch (err: any) {
-    console.error(`✗ Lỗi đối soát: ${err.message}`);
-    process.exit(1);
-  }
+  })();
 }

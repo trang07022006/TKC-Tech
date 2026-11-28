@@ -429,7 +429,7 @@ describe('Extended Backend Invariants Suite (Supplementary)', () => {
       VALUES (50, '2026-11-01', ${dev.id}, 'MAIN_STORE', 1, 11000000, 1);
     `);
 
-    const report = reportService.generateInventoryNXTReport('2026-11-01', '2026-11-30');
+    const report = await reportService.generateInventoryNXTReport('2026-11-01', '2026-11-30');
 
     expect(report.items).toBeDefined();
     expect(report.devices).toBeDefined();

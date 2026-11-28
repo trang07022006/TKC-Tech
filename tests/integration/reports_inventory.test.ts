@@ -52,8 +52,8 @@ describe('Phase 6: Monthly Inventory Nhập Xuất Tồn Report (NT19)', () => {
     `);
   });
 
-  it('NT19: NXT Report balances for every item: Opening + In - Out = Closing', () => {
-    const report = reportService.generateInventoryNXTReport('2026-11-01', '2026-11-30');
+  it('NT19: NXT Report balances for every item: Opening + In - Out = Closing', async () => {
+    const report = await reportService.generateInventoryNXTReport('2026-11-01', '2026-11-30');
     expect(report.items).toHaveLength(2);
 
     const manItem = report.items.find((i) => i.itemCode === 'MAN-IP11')!;

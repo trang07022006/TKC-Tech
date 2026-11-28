@@ -15,10 +15,25 @@ import {
 } from 'lucide-react';
 import { formatVND } from '../../domain/money';
 import { financeApi } from '../api';
+import { PaginationBar } from '../components/PaginationBar';
 
 export const FinanceReportsPage: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<'PNL' | 'NXT' | 'CASH' | 'DEBT' | 'LOCK'>('PNL');
   const [, setLoading] = useState(false);
+
+  // Pagination states (10 items per page from backend)
+  const [txPage, setTxPage] = useState(1);
+  const [txMeta, setTxMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [debtsPage, setDebtsPage] = useState(1);
+  const [debtsMeta, setDebtsMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [debtsSummary, setDebtsSummary] = useState({ totalReceivables: 0, totalPayables: 0, openCount: 0 });
+  const [nxtItemsPage, setNxtItemsPage] = useState(1);
+  const [nxtDevicesPage, setNxtDevicesPage] = useState(1);
+  const [nxtItemsMeta, setNxtItemsMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [nxtDevicesMeta, setNxtDevicesMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [nxtTotalRows, setNxtTotalRows] = useState(0);
+  const [periodsPage, setPeriodsPage] = useState(1);
+  const [periodsMeta, setPeriodsMeta] = useState({ page: 1, totalPages: 1, total: 0 });
 
   // P&L State
   const [pnl, setPnl] = useState<any>({
@@ -40,13 +55,14 @@ export const FinanceReportsPage: React.FC = () => {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [fromAccountId, setFromAccountId] = useState<number>(1);
   const [toAccountId, setToAccountId] = useState<number>(2);
-  const [transferAmount, setTransferAmount] = useState<number | ''>(5000000);
-  const [transferNotes, setTransferNotes] = useState('Chuyển tiền mặt từ két nộp vào ngân hàng');
+  const [transferAmount, setTransferAmount] = useState<number | ''>('');
+  const [transferNotes, setTransferNotes] = useState('');
 
   // Debts State
   const [debts, setDebts] = useState<any[]>([]);
+  const [collectDebtId, setCollectDebtId] = useState<number | null>(null);
   const [collectPartnerId, setCollectPartnerId] = useState<number | null>(null);
-  const [collectAmount, setCollectAmount] = useState<number | ''>(1000000);
+  const [collectAmount, setCollectAmount] = useState<number | ''>('');
   const [collectDebtType, setCollectDebtType] = useState<'RECEIVABLE' | 'PAYABLE'>('RECEIVABLE');
   const [collectAccountId, setCollectAccountId] = useState<number>(1);
   const [showCollectModal, setShowCollectModal] = useState(false);
@@ -63,45 +79,116 @@ export const FinanceReportsPage: React.FC = () => {
   // Feedback notifications
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadTransactionsPage = async (targetPage = txPage) => {
+    const txRes = await financeApi.getTransactions({ page: targetPage, limit: 10 });
+    if (txRes.transactions) {
+      setTransactions(txRes.transactions);
+      setTxMeta({
+        page: txRes.page || targetPage,
+        totalPages: txRes.totalPages || 1,
+        total: txRes.total ?? txRes.transactions.length,
+      });
+    }
+  };
+
+  const loadDebtsPage = async (targetPage = debtsPage) => {
+    const debtsRes = await financeApi.getDebts({ page: targetPage, limit: 10 });
+    if (debtsRes.debts) {
+      setDebts(debtsRes.debts);
+      setDebtsMeta({
+        page: debtsRes.page || targetPage,
+        totalPages: debtsRes.totalPages || 1,
+        total: debtsRes.total ?? debtsRes.debts.length,
+      });
+      if (debtsRes.summary) {
+        setDebtsSummary({
+          totalReceivables: debtsRes.summary.totalReceivables ?? 0,
+          totalPayables: debtsRes.summary.totalPayables ?? 0,
+          openCount: debtsRes.summary.openCount ?? 0,
+        });
+      }
+    }
+  };
+
+  const loadNxtPages = async (iPage = nxtItemsPage, dPage = nxtDevicesPage) => {
+    const nxtRes = await financeApi.getNXT(undefined, undefined, {
+      itemsPage: iPage,
+      devicesPage: dPage,
+      limit: 10,
+    });
+    if (nxtRes.nxt) {
+      setNxtData({ items: nxtRes.nxt.items || [], devices: nxtRes.nxt.devices || [] });
+      const ip = nxtRes.nxt.itemsPagination;
+      const dp = nxtRes.nxt.devicesPagination;
+      if (ip) setNxtItemsMeta({ page: ip.page, totalPages: ip.totalPages, total: ip.total });
+      if (dp) setNxtDevicesMeta({ page: dp.page, totalPages: dp.totalPages, total: dp.total });
+      setNxtTotalRows(
+        nxtRes.nxt.totalRows ?? (ip?.total ?? nxtRes.nxt.items.length) + (dp?.total ?? nxtRes.nxt.devices.length)
+      );
+    }
+  };
+
+  const loadPeriodsPage = async (targetPage = periodsPage) => {
+    const periodRes = await financeApi.getPeriods({ page: targetPage, limit: 10 });
+    if (periodRes.periods) {
+      setPeriods(periodRes.periods);
+      setPeriodsMeta({
+        page: periodRes.page || targetPage,
+        totalPages: periodRes.totalPages || 1,
+        total: periodRes.total ?? periodRes.periods.length,
+      });
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const pnlRes = await financeApi.getPnL();
+      const [pnlRes, accRes] = await Promise.all([financeApi.getPnL(), financeApi.getAccounts()]);
       if (pnlRes.pnl) {
         setPnl(pnlRes.pnl);
       }
-
-      const accRes = await financeApi.getAccounts();
       if (accRes.accounts) {
         setAccounts(accRes.accounts);
         if (accRes.accounts.length >= 2) {
-          setFromAccountId(accRes.accounts[0].id);
-          setToAccountId(accRes.accounts[1].id);
+          setFromAccountId((prev) => prev || accRes.accounts[0].id);
+          setToAccountId((prev) => prev || accRes.accounts[1].id);
         }
       }
-
-      const txRes = await financeApi.getTransactions(20);
-      if (txRes.transactions) setTransactions(txRes.transactions);
-
-      const debtsRes = await financeApi.getDebts();
-      if (debtsRes.debts) setDebts(debtsRes.debts);
-
-      const nxtRes = await financeApi.getNXT();
-      if (nxtRes.nxt) setNxtData(nxtRes.nxt);
-
-      const periodRes = await financeApi.getPeriods();
-      if (periodRes.periods) setPeriods(periodRes.periods);
+      await Promise.all([
+        loadTransactionsPage(txPage),
+        loadDebtsPage(debtsPage),
+        loadNxtPages(nxtItemsPage, nxtDevicesPage),
+        loadPeriodsPage(periodsPage),
+      ]);
     } catch (err: any) {
-      console.warn('API finance fetch error:', err);
+      setLoadError(err?.message || 'Không thể tải báo cáo tài chính. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, []);
+
+  useEffect(() => {
+    void loadTransactionsPage(txPage).catch(() => { });
+  }, [txPage]);
+
+  useEffect(() => {
+    void loadDebtsPage(debtsPage).catch(() => { });
+  }, [debtsPage]);
+
+  useEffect(() => {
+    void loadNxtPages(nxtItemsPage, nxtDevicesPage).catch(() => { });
+  }, [nxtItemsPage, nxtDevicesPage]);
+
+  useEffect(() => {
+    void loadPeriodsPage(periodsPage).catch(() => { });
+  }, [periodsPage]);
 
   const handleTransferFunds = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,11 +218,12 @@ export const FinanceReportsPage: React.FC = () => {
       if (!collectPartnerId) throw new Error('Vui lòng chọn đối tác.');
       const amount = Number(collectAmount) || 0;
       await financeApi.collectDebt({
+        debt_id: collectDebtId ?? undefined,
         partner_id: collectPartnerId,
         amount: amount,
         debt_type: collectDebtType,
         account_id: collectAccountId,
-        notes: 'Thanh toán công nợ tại quầy',
+        notes: collectDebtType === 'PAYABLE' ? 'Chi trả công nợ đối tác' : 'Thu công nợ khách hàng tại quầy',
       });
 
       setShowCollectModal(false);
@@ -193,10 +281,9 @@ export const FinanceReportsPage: React.FC = () => {
     (sum, a) => sum + Number(a.calculated_balance ?? a.current_balance ?? 0),
     0
   );
-  const totalReceivables = debts.reduce(
-    (sum, d) => sum + Number(d.receivable_amount ?? 0),
-    0
-  );
+  const totalReceivables =
+    debtsSummary.totalReceivables ||
+    debts.reduce((sum, d) => sum + Number(d.receivable_amount ?? 0), 0);
 
   return (
     <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
@@ -212,6 +299,22 @@ export const FinanceReportsPage: React.FC = () => {
         <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-bold flex items-center shadow-xs">
           <AlertCircle className="w-4 h-4 mr-2 text-red-600" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center">
+            <AlertCircle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -231,41 +334,36 @@ export const FinanceReportsPage: React.FC = () => {
         <div className="flex flex-wrap gap-1 bg-white border border-slate-200/80 p-1 rounded-full text-xs font-bold shadow-2xs">
           <button
             onClick={() => setActiveSubTab('PNL')}
-            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
-              activeSubTab === 'PNL' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${activeSubTab === 'PNL' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             Kết Quả Kinh Doanh (P&L)
           </button>
           <button
             onClick={() => setActiveSubTab('NXT')}
-            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
-              activeSubTab === 'NXT' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${activeSubTab === 'NXT' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
-            Nhập Xuất Tồn ({nxtData.items.length + nxtData.devices.length})
+            Nhập Xuất Tồn ({nxtTotalRows || nxtData.items.length + nxtData.devices.length})
           </button>
           <button
             onClick={() => setActiveSubTab('CASH')}
-            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
-              activeSubTab === 'CASH' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${activeSubTab === 'CASH' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             Sổ Quỹ & Chuyển Tiền
           </button>
           <button
             onClick={() => setActiveSubTab('DEBT')}
-            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
-              activeSubTab === 'DEBT' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${activeSubTab === 'DEBT' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
-            Công Nợ ({debts.length})
+            Công Nợ ({debtsMeta.total || debts.length})
           </button>
           <button
             onClick={() => setActiveSubTab('LOCK')}
-            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
-              activeSubTab === 'LOCK' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${activeSubTab === 'LOCK' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             Khóa Kỳ Tháng
           </button>
@@ -306,7 +404,7 @@ export const FinanceReportsPage: React.FC = () => {
           <div className="text-xl font-bold text-slate-900 tracking-tight">
             {formatVND(totalFundBalance)}
           </div>
-          <p className="text-[11px] text-slate-400 font-medium mt-1">Tiền mặt & MB Bank</p>
+          <p className="text-[11px] text-slate-400 font-medium mt-1">Tiền mặt & Ngân hàng</p>
         </div>
 
         <div className="apple-card p-4 bg-white">
@@ -328,7 +426,7 @@ export const FinanceReportsPage: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Báo Cáo Kết Quả Kinh Doanh Quản Trị</h3>
-                <p className="text-xs text-slate-500">Kỳ báo cáo: Tháng 11/2026</p>
+                <p className="text-xs text-slate-500">{`Kỳ báo cáo: Tháng ${new Date().getMonth() + 1}/${new Date().getFullYear()}`}</p>
               </div>
               <button
                 onClick={() => {
@@ -443,7 +541,13 @@ export const FinanceReportsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {nxtData.items.map((it: any, idx: number) => (
+                  {nxtData.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-xs text-slate-400 font-medium">
+                        Chưa có dữ liệu nhập xuất tồn linh kiện.
+                      </td>
+                    </tr>
+                  ) : nxtData.items.map((it: any, idx: number) => (
                     <tr key={it.itemId ?? it.item_id ?? idx} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 font-mono font-bold text-slate-700">{it.itemCode ?? it.item_code}</td>
                       <td className="py-2.5 px-3 font-semibold text-slate-800">{it.itemName ?? it.name}</td>
@@ -459,6 +563,14 @@ export const FinanceReportsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={nxtItemsMeta.page}
+              totalPages={nxtItemsMeta.totalPages}
+              total={nxtItemsMeta.total}
+              pageSize={10}
+              currentCount={nxtData.items.length}
+              onPageChange={setNxtItemsPage}
+            />
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
@@ -479,7 +591,13 @@ export const FinanceReportsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {nxtData.devices.map((d: any, idx: number) => (
+                  {nxtData.devices.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-xs text-slate-400 font-medium">
+                        Chưa có dữ liệu nhập xuất tồn thiết bị.
+                      </td>
+                    </tr>
+                  ) : nxtData.devices.map((d: any, idx: number) => (
                     <tr key={d.deviceId ?? d.device_id ?? idx} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 font-mono font-bold text-blue-700">{d.deviceCode ?? d.device_code}</td>
                       <td className="py-2.5 px-3 font-semibold text-slate-800">{d.deviceName ?? `${d.brand || ''} ${d.model_name || ''}`.trim()}</td>
@@ -495,6 +613,14 @@ export const FinanceReportsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={nxtDevicesMeta.page}
+              totalPages={nxtDevicesMeta.totalPages}
+              total={nxtDevicesMeta.total}
+              pageSize={10}
+              currentCount={nxtData.devices.length}
+              onPageChange={setNxtDevicesPage}
+            />
           </div>
         </div>
       )}
@@ -573,6 +699,7 @@ export const FinanceReportsPage: React.FC = () => {
                   type="text"
                   value={transferNotes}
                   onChange={(e) => setTransferNotes(e.target.value)}
+                  placeholder="Nhập ghi chú chuyển quỹ..."
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none"
                 />
               </div>
@@ -584,25 +711,45 @@ export const FinanceReportsPage: React.FC = () => {
               </button>
             </form>
 
-            {/* Recent transactions */}
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
+            {/* Recent transactions (10 per page from backend) */}
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs flex flex-col justify-between">
               <div className="p-4 bg-slate-50/80 border-b border-slate-100 font-bold text-xs text-slate-700 flex items-center justify-between">
                 <span>Nhật ký giao dịch thu chi gần nhất</span>
                 <span className="text-[11px] font-normal text-slate-400">Giao dịch đối soát</span>
               </div>
               <div className="divide-y divide-slate-100 text-xs">
-                {transactions.slice(0, 7).map((t) => (
-                  <div key={t.id} className="p-3.5 flex items-center justify-between hover:bg-slate-50/50 transition">
-                    <div>
-                      <span className="font-bold text-slate-800">{t.tx_type}</span>
-                      <p className="text-[11px] text-slate-500 mt-0.5">{t.description || t.notes || '-'}</p>
-                    </div>
-                    <span className={`font-bold font-mono text-sm ${t.amount >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                      {t.amount >= 0 ? '+' : '-'}{formatVND(Math.abs(t.amount))}
-                    </span>
+                {transactions.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400 font-medium">
+                    Chưa có dữ liệu giao dịch thu chi.
                   </div>
-                ))}
+                ) : transactions.map((t) => {
+                  const isOut =
+                    t.direction === 'OUT' ||
+                    (typeof t.tx_type === 'string' && t.tx_type.startsWith('OUT_')) ||
+                    Number(t.amount) < 0;
+                  return (
+                    <div key={t.id} className="p-3.5 flex items-center justify-between hover:bg-slate-50/50 transition">
+                      <div>
+                        <span className="font-bold text-slate-800">{t.tx_type}</span>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {t.description || t.notes || t.account_name || '-'}
+                        </p>
+                      </div>
+                      <span className={`font-bold font-mono text-sm ${isOut ? 'text-red-600' : 'text-emerald-600'}`}>
+                        {isOut ? '-' : '+'}{formatVND(Math.abs(Number(t.amount || 0)))}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
+              <PaginationBar
+                page={txMeta.page}
+                totalPages={txMeta.totalPages}
+                total={txMeta.total}
+                pageSize={10}
+                currentCount={transactions.length}
+                onPageChange={setTxPage}
+              />
             </div>
           </div>
         </div>
@@ -630,8 +777,14 @@ export const FinanceReportsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {debts.map((d: any) => (
-                  <tr key={d.partner_id} className="hover:bg-slate-50">
+                {debts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-xs text-slate-400 font-medium">
+                      Chưa có dữ liệu công nợ phải thu / phải trả.
+                    </td>
+                  </tr>
+                ) : debts.map((d: any) => (
+                  <tr key={d.id || d.partner_id} className="hover:bg-slate-50">
                     <td className="py-2.5 px-3 font-bold text-slate-800">{d.partner_name}</td>
                     <td className="py-2.5 px-3 text-slate-600">{d.role}</td>
                     <td className="py-2.5 px-3 font-mono text-slate-500">{d.phone || '-'}</td>
@@ -645,14 +798,16 @@ export const FinanceReportsPage: React.FC = () => {
                       {(d.receivable_amount > 0 || d.payable_amount > 0) && (
                         <button
                           onClick={() => {
+                            setCollectDebtId(d.id ?? null);
                             setCollectPartnerId(d.partner_id);
-                            setCollectDebtType(d.receivable_amount > 0 ? 'RECEIVABLE' : 'PAYABLE');
-                            setCollectAmount(d.receivable_amount > 0 ? d.receivable_amount : d.payable_amount);
+                            const isPayable = d.debt_type === 'PAYABLE' || Number(d.payable_amount) > 0;
+                            setCollectDebtType(isPayable ? 'PAYABLE' : 'RECEIVABLE');
+                            setCollectAmount(isPayable ? d.payable_amount : d.receivable_amount);
                             setShowCollectModal(true);
                           }}
                           className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold cursor-pointer"
                         >
-                          {d.receivable_amount > 0 ? 'Thu Nợ' : 'Trả Nợ'}
+                          {d.debt_type === 'PAYABLE' || Number(d.payable_amount) > 0 ? 'Trả Nợ' : 'Thu Nợ'}
                         </button>
                       )}
                     </td>
@@ -661,6 +816,14 @@ export const FinanceReportsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={debtsMeta.page}
+            totalPages={debtsMeta.totalPages}
+            total={debtsMeta.total}
+            pageSize={10}
+            currentCount={debts.length}
+            onPageChange={setDebtsPage}
+          />
         </div>
       )}
 
@@ -674,7 +837,11 @@ export const FinanceReportsPage: React.FC = () => {
             </p>
 
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-              {periods.map((p: any) => (
+              {periods.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400 font-medium">
+                  Chưa có dữ liệu kỳ kế toán đã khóa.
+                </div>
+              ) : periods.map((p: any) => (
                 <div key={p.id} className="p-4 flex items-center justify-between">
                   <div>
                     <span className="font-bold text-slate-900 text-sm">Kỳ: {p.period_name}</span>
@@ -687,9 +854,8 @@ export const FinanceReportsPage: React.FC = () => {
                   </div>
                   <div className="flex items-center space-x-2">
                     <span
-                      className={`px-3 py-1 rounded-full text-xs font-bold ${
-                        p.status === 'LOCKED' ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'
-                      }`}
+                      className={`px-3 py-1 rounded-full text-xs font-bold ${p.status === 'LOCKED' ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'
+                        }`}
                     >
                       {p.status === 'LOCKED' ? 'ĐÃ KHÓA' : 'ĐANG MỞ'}
                     </span>
@@ -715,6 +881,15 @@ export const FinanceReportsPage: React.FC = () => {
                 </div>
               ))}
             </div>
+            <PaginationBar
+              page={periodsMeta.page}
+              totalPages={periodsMeta.totalPages}
+              total={periodsMeta.total}
+              pageSize={10}
+              currentCount={periods.length}
+              className="rounded-xl border border-slate-200"
+              onPageChange={setPeriodsPage}
+            />
           </div>
 
           {/* Reopen Modal */}
@@ -776,7 +951,9 @@ export const FinanceReportsPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Ghi nhận vào quỹ</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {collectDebtType === 'RECEIVABLE' ? 'Thu vào quỹ' : 'Chi trả từ quỹ'}
+                </label>
                 <select
                   value={collectAccountId}
                   onChange={(e) => setCollectAccountId(Number(e.target.value))}

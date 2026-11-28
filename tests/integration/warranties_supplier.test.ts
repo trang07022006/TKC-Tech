@@ -42,7 +42,7 @@ describe('Phase 5: Recurring Warranty Claims & Supplier Reimbursement (KT23, KT2
     `).run(dev.id);
     const entitlementId = Number(entRes.lastInsertRowid);
 
-    expect(warrantyService.countDeviceClaims(dev.id)).toBe(0);
+    expect(await warrantyService.countDeviceClaims(dev.id)).toBe(0);
 
     // Lần 1: Lỗi loa
     await warrantyService.createClaim({
@@ -53,7 +53,7 @@ describe('Phase 5: Recurring Warranty Claims & Supplier Reimbursement (KT23, KT2
       reported_fault: 'Mất loa ngoài',
       userId: 1,
     });
-    expect(warrantyService.countDeviceClaims(dev.id)).toBe(1);
+    expect(await warrantyService.countDeviceClaims(dev.id)).toBe(1);
 
     // Lần 2: Lỗi tái diễn
     await warrantyService.createClaim({
@@ -64,7 +64,7 @@ describe('Phase 5: Recurring Warranty Claims & Supplier Reimbursement (KT23, KT2
       reported_fault: 'Lại mất loa ngoài sau 5 ngày',
       userId: 1,
     });
-    expect(warrantyService.countDeviceClaims(dev.id)).toBe(2);
+    expect(await warrantyService.countDeviceClaims(dev.id)).toBe(2);
 
     // Lần 3: Cảnh báo lỗi tái diễn nhiều lượt
     await warrantyService.createClaim({
@@ -75,7 +75,7 @@ describe('Phase 5: Recurring Warranty Claims & Supplier Reimbursement (KT23, KT2
       reported_fault: 'Loa rè nghiêm trọng',
       userId: 1,
     });
-    const claimCount = warrantyService.countDeviceClaims(dev.id);
+    const claimCount = await warrantyService.countDeviceClaims(dev.id);
     expect(claimCount).toBe(3);
   });
 

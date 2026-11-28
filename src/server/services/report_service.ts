@@ -1,19 +1,18 @@
-import { D1DatabaseLocal } from '../db/d1_adapter';
+import { type AppDatabase, type AppPreparedStatement, sqlStmt } from '../db/app_database';
 import { calculateFinancialPnL, FinancialPnLReport } from '../../domain/money';
 import { getPeriodBounds } from '../../domain/dates';
 import { assertPeriodUnlocked } from '../utils/period_guard';
 import { generateRandomHex } from '../auth/crypto';
 
 export class ReportService {
-  private db: D1DatabaseLocal;
+  private db: AppDatabase;
 
-  constructor(db: D1DatabaseLocal) {
+  constructor(db: AppDatabase) {
     this.db = db;
   }
 
   /**
-   * Internal cash transfer between store fund and bank account (TH26, KT26).
-   * Invariant: Does not affect P&L revenue or expenses!
+   * Internal cash transfer between store fund and bank account atomically via `db.batch()`.
    */
   async transferInternalFunds(params: {
     fromAccountId: number;
@@ -23,52 +22,236 @@ export class ReportService {
     userId: number;
     notes?: string;
   }): Promise<void> {
-    assertPeriodUnlocked(this.db, params.date);
+    await assertPeriodUnlocked(this.db, params.date);
 
     if (params.fromAccountId === params.toAccountId) {
       throw new Error('SAME_ACCOUNT: Tài khoản chuyển và nhận phải khác nhau');
     }
-    if (params.amount <= 0) {
-      throw new Error('INVALID_AMOUNT');
+    if (!Number.isFinite(params.amount) || params.amount <= 0) {
+      throw new Error('INVALID_AMOUNT: Số tiền chuyển phải lớn hơn 0');
     }
 
-    this.db.getRawDb().exec('BEGIN IMMEDIATE');
-    try {
-      const code = `TX-TRF-${Date.now()}-${generateRandomHex(4)}`;
-      // Out from source (direction = 'OUT')
-      this.db.getRawDb().prepare(`
-        INSERT INTO cash_transactions (
-          tx_code, tx_type, account_id, amount, direction, tx_date, status, created_by, notes
-        ) VALUES (?, 'TRANSFER_INTERNAL', ?, ?, 'OUT', ?, 'RECONCILED', ?, ?)
-      `).run(`${code}-OUT`, params.fromAccountId, params.amount, params.date, params.userId, params.notes || `Chuyển nội bộ sang TK #${params.toAccountId}`);
-
-      this.db.getRawDb().prepare(`
-        UPDATE cash_accounts SET current_balance = current_balance - ? WHERE id = ?
-      `).run(params.amount, params.fromAccountId);
-
-      // In to destination (direction = 'IN')
-      this.db.getRawDb().prepare(`
-        INSERT INTO cash_transactions (
-          tx_code, tx_type, account_id, amount, direction, tx_date, status, created_by, notes
-        ) VALUES (?, 'TRANSFER_INTERNAL', ?, ?, 'IN', ?, 'RECONCILED', ?, ?)
-      `).run(`${code}-IN`, params.toAccountId, params.amount, params.date, params.userId, params.notes || `Nhận chuyển nội bộ từ TK #${params.fromAccountId}`);
-
-      this.db.getRawDb().prepare(`
-        UPDATE cash_accounts SET current_balance = current_balance + ? WHERE id = ?
-      `).run(params.amount, params.toAccountId);
-
-      this.db.getRawDb().exec('COMMIT');
-    } catch (err) {
-      this.db.getRawDb().exec('ROLLBACK');
-      throw err;
-    }
+    const code = `TX-TRF-${Date.now()}-${generateRandomHex(4)}`;
+    await this.db.batch([
+      sqlStmt(
+        this.db,
+        `INSERT INTO cash_transactions (
+           tx_code, tx_type, account_id, amount, direction, tx_date, status, created_by, notes
+         ) VALUES (?, 'TRANSFER_INTERNAL', ?, ?, 'OUT', ?, 'RECONCILED', ?, ?)`,
+        `${code}-OUT`,
+        params.fromAccountId,
+        params.amount,
+        params.date,
+        params.userId,
+        params.notes || `Chuyển nội bộ sang TK #${params.toAccountId}`
+      ),
+      sqlStmt(
+        this.db,
+        'UPDATE cash_accounts SET current_balance = current_balance - ? WHERE id = ?',
+        params.amount,
+        params.fromAccountId
+      ),
+      sqlStmt(
+        this.db,
+        `INSERT INTO cash_transactions (
+           tx_code, tx_type, account_id, amount, direction, tx_date, status, created_by, notes
+         ) VALUES (?, 'TRANSFER_INTERNAL', ?, ?, 'IN', ?, 'RECONCILED', ?, ?)`,
+        `${code}-IN`,
+        params.toAccountId,
+        params.amount,
+        params.date,
+        params.userId,
+        params.notes || `Nhận chuyển nội bộ từ TK #${params.fromAccountId}`
+      ),
+      sqlStmt(
+        this.db,
+        'UPDATE cash_accounts SET current_balance = current_balance + ? WHERE id = ?',
+        params.amount,
+        params.toAccountId
+      ),
+    ]);
   }
 
   /**
-   * Collects debt from customer (KT26).
-   * Invariant: Increases cash, decreases AR, does NOT create sales revenue again!
-   * Synchronizes underlying order's paid_amount and remaining_debt if ref_type is ORDER!
+   * Settles either a customer RECEIVABLE (inflow) or supplier/contractor PAYABLE (outflow) atomically.
    */
+  async settleDebt(params: {
+    debtId?: number;
+    partnerId: number;
+    debtType?: 'RECEIVABLE' | 'PAYABLE';
+    accountId: number;
+    amount: number;
+    date: string;
+    userId: number;
+    notes?: string;
+  }): Promise<void> {
+    await assertPeriodUnlocked(this.db, params.date);
+
+    if (!Number.isFinite(params.amount) || params.amount <= 0) {
+      throw new Error('INVALID_AMOUNT: Số tiền thanh toán công nợ phải lớn hơn 0');
+    }
+
+    const requestedType = params.debtType || 'RECEIVABLE';
+    if (requestedType !== 'RECEIVABLE' && requestedType !== 'PAYABLE') {
+      throw new Error('INVALID_DEBT_TYPE: Loại công nợ phải là RECEIVABLE hoặc PAYABLE');
+    }
+
+    const debt = params.debtId
+      ? await this.db
+          .prepare(
+            `SELECT id, partner_id, debt_type, remaining_amount, ref_type, ref_id
+             FROM debt_records
+             WHERE id = ? AND status != 'SETTLED'`
+          )
+          .bind(params.debtId)
+          .first<{
+            id: number;
+            partner_id: number;
+            debt_type: 'RECEIVABLE' | 'PAYABLE';
+            remaining_amount: number;
+            ref_type: string;
+            ref_id: number | null;
+          }>()
+      : await this.db
+          .prepare(
+            `SELECT id, partner_id, debt_type, remaining_amount, ref_type, ref_id
+             FROM debt_records
+             WHERE partner_id = ? AND debt_type = ? AND status != 'SETTLED'
+             ORDER BY id ASC LIMIT 1`
+          )
+          .bind(params.partnerId, requestedType)
+          .first<{
+            id: number;
+            partner_id: number;
+            debt_type: 'RECEIVABLE' | 'PAYABLE';
+            remaining_amount: number;
+            ref_type: string;
+            ref_id: number | null;
+          }>();
+
+    if (!debt) {
+      throw new Error(
+        requestedType === 'PAYABLE'
+          ? 'NO_OUTSTANDING_PAYABLE: Không tìm thấy khoản nợ phải trả còn mở của đối tác này'
+          : 'NO_OUTSTANDING_RECEIVABLE: Không tìm thấy khoản nợ phải thu còn mở của khách hàng này'
+      );
+    }
+
+    if (params.partnerId && debt.partner_id !== params.partnerId) {
+      throw new Error('DEBT_PARTNER_MISMATCH: Khoản công nợ không thuộc về đối tác đã chọn');
+    }
+    if (params.debtType && debt.debt_type !== params.debtType) {
+      throw new Error(`DEBT_TYPE_MISMATCH: Khoản nợ thuộc loại ${debt.debt_type}, không khớp với lệnh ${params.debtType}`);
+    }
+    if (params.amount > debt.remaining_amount) {
+      throw new Error(
+        `OVERPAYMENT_NOT_ALLOWED: Số tiền thanh toán (${params.amount}) vượt quá dư nợ còn lại (${debt.remaining_amount})`
+      );
+    }
+
+    const account = await this.db
+      .prepare('SELECT id, account_name, current_balance FROM cash_accounts WHERE id = ?')
+      .bind(params.accountId)
+      .first<{ id: number; account_name: string; current_balance: number }>();
+    if (!account) {
+      throw new Error('ACCOUNT_NOT_FOUND: Không tìm thấy tài khoản quỹ thanh toán');
+    }
+    if (debt.debt_type === 'PAYABLE' && account.current_balance < params.amount) {
+      throw new Error(
+        `INSUFFICIENT_FUNDS: Quỹ '${account.account_name}' không đủ số dư để chi trả nợ (Số dư: ${account.current_balance}, Cần chi: ${params.amount})`
+      );
+    }
+
+    const randomSuffix = generateRandomHex(4);
+    const statements: AppPreparedStatement[] = [];
+
+    if (debt.debt_type === 'RECEIVABLE') {
+      statements.push(
+        sqlStmt(
+          this.db,
+          `INSERT INTO cash_transactions (
+             tx_code, tx_type, account_id, partner_id, voucher_ref_type, voucher_ref_id, amount, direction, tx_date, status, created_by, notes
+           ) VALUES (?, 'IN_DEBT_COLLECTION', ?, ?, 'DEBT_RECORD', ?, ?, 'IN', ?, 'RECONCILED', ?, ?)`,
+          `TX-THUNO-${Date.now()}-${randomSuffix}`,
+          params.accountId,
+          debt.partner_id,
+          debt.id,
+          params.amount,
+          params.date,
+          params.userId,
+          params.notes || 'Thu nợ khách hàng'
+        ),
+        sqlStmt(
+          this.db,
+          'UPDATE cash_accounts SET current_balance = current_balance + ? WHERE id = ?',
+          params.amount,
+          params.accountId
+        )
+      );
+    } else {
+      const payableTxType = debt.ref_type === 'CONTRACTOR_FEE' ? 'OUT_CONTRACTOR' : 'OUT_PURCHASE';
+      statements.push(
+        sqlStmt(
+          this.db,
+          `INSERT INTO cash_transactions (
+             tx_code, tx_type, account_id, partner_id, voucher_ref_type, voucher_ref_id, amount, direction, tx_date, status, created_by, notes
+           ) VALUES (?, ?, ?, ?, 'DEBT_RECORD', ?, ?, 'OUT', ?, 'RECONCILED', ?, ?)`,
+          `TX-TRANO-${Date.now()}-${randomSuffix}`,
+          payableTxType,
+          params.accountId,
+          debt.partner_id,
+          debt.id,
+          params.amount,
+          params.date,
+          params.userId,
+          params.notes || 'Chi trả công nợ nhà cung cấp / đối tác'
+        ),
+        sqlStmt(
+          this.db,
+          'UPDATE cash_accounts SET current_balance = current_balance - ? WHERE id = ?',
+          params.amount,
+          params.accountId
+        )
+      );
+    }
+
+    const newRemaining = Math.max(0, debt.remaining_amount - params.amount);
+    const newStatus = newRemaining === 0 ? 'SETTLED' : 'PARTIALLY_PAID';
+
+    statements.push(
+      sqlStmt(
+        this.db,
+        `UPDATE debt_records
+         SET remaining_amount = ?, paid_amount = paid_amount + ?, status = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+        newRemaining,
+        params.amount,
+        newStatus,
+        debt.id
+      )
+    );
+
+    if (debt.debt_type === 'RECEIVABLE' && debt.ref_type === 'ORDER' && debt.ref_id) {
+      statements.push(
+        sqlStmt(
+          this.db,
+          `UPDATE orders
+           SET paid_amount = paid_amount + ?,
+               remaining_debt = MAX(0, remaining_debt - ?),
+               status = CASE WHEN MAX(0, remaining_debt - ?) = 0 AND status = 'DELIVERED' THEN 'PAID' ELSE status END,
+               updated_at = datetime('now')
+           WHERE id = ?`,
+          params.amount,
+          params.amount,
+          params.amount,
+          debt.ref_id
+        )
+      );
+    }
+
+    await this.db.batch(statements);
+  }
+
   async collectCustomerDebt(params: {
     partnerId: number;
     accountId: number;
@@ -76,137 +259,75 @@ export class ReportService {
     date: string;
     userId: number;
   }): Promise<void> {
-    assertPeriodUnlocked(this.db, params.date);
-
-    const debt = this.db.prepare("SELECT id, remaining_amount, ref_type, ref_id FROM debt_records WHERE partner_id = ? AND debt_type = 'RECEIVABLE' AND status != 'SETTLED' ORDER BY id ASC LIMIT 1")
-      .bind(params.partnerId)
-      .first<{ id: number; remaining_amount: number; ref_type: string; ref_id: number | null }>();
-
-    if (!debt) throw new Error('NO_OUTSTANDING_RECEIVABLE');
-
-    this.db.getRawDb().exec('BEGIN IMMEDIATE');
-    try {
-      // 1. Record cash collection and update account balance
-      const randomSuffix = generateRandomHex(4);
-      this.db.getRawDb().prepare(`
-        INSERT INTO cash_transactions (
-          tx_code, tx_type, account_id, partner_id, voucher_ref_type, voucher_ref_id, amount, direction, tx_date, status, created_by
-        ) VALUES (?, 'IN_DEBT_COLLECTION', ?, ?, 'DEBT_RECORD', ?, ?, 'IN', ?, 'RECONCILED', ?)
-      `).run(`TX-THUNO-${Date.now()}-${randomSuffix}`, params.accountId, params.partnerId, debt.id, params.amount, params.date, params.userId);
-
-      this.db.getRawDb().prepare(`
-        UPDATE cash_accounts SET current_balance = current_balance + ? WHERE id = ?
-      `).run(params.amount, params.accountId);
-
-      // 2. Reduce debt in debt_records
-      const newRemaining = Math.max(0, debt.remaining_amount - params.amount);
-      const newStatus = newRemaining === 0 ? 'SETTLED' : 'PARTIALLY_PAID';
-
-      this.db.getRawDb().prepare(`
-        UPDATE debt_records 
-        SET remaining_amount = ?, paid_amount = paid_amount + ?, status = ?, updated_at = datetime('now')
-        WHERE id = ?
-      `).run(newRemaining, params.amount, newStatus, debt.id);
-
-      // 3. Synchronize underlying order if debt is from an order
-      if (debt.ref_type === 'ORDER' && debt.ref_id) {
-        this.db.getRawDb().prepare(`
-          UPDATE orders 
-          SET paid_amount = paid_amount + ?, remaining_debt = MAX(0, remaining_debt - ?), updated_at = datetime('now')
-          WHERE id = ?
-        `).run(params.amount, params.amount, debt.ref_id);
-
-        const updatedOrd = this.db.prepare('SELECT remaining_debt, status FROM orders WHERE id = ?')
-          .bind(debt.ref_id).first<{ remaining_debt: number; status: string }>();
-        if (updatedOrd && updatedOrd.remaining_debt === 0 && updatedOrd.status === 'DELIVERED') {
-          this.db.getRawDb().prepare("UPDATE orders SET status = 'PAID' WHERE id = ?").run(debt.ref_id);
-        }
-      }
-
-      this.db.getRawDb().exec('COMMIT');
-    } catch (err) {
-      this.db.getRawDb().exec('ROLLBACK');
-      throw err;
-    }
+    await this.settleDebt({ ...params, debtType: 'RECEIVABLE' });
   }
 
   /**
-   * Generates managerial P&L report according to Section 14 formula
+   * Generates managerial P&L report using consolidated single-pass indexed SQL.
    */
-  generateFinancialPnLReport(startDate: string, endDate: string): FinancialPnLReport {
-    // 1. Recognized Revenue: delivered/paid sales orders + delivered repairs
-    const salesRevRow = this.db.prepare(`
-      SELECT COALESCE(SUM(total_amount), 0) as total_sales
-      FROM orders 
-      WHERE status IN ('DELIVERED', 'PAID') AND delivery_date >= ? AND delivery_date <= ?
-    `).bind(startDate, endDate).first<{ total_sales: number }>();
+  async generateFinancialPnLReport(startDate: string, endDate: string): Promise<FinancialPnLReport> {
+    const [salesRevRow, cashPnlRow, ledgerPnlRow, contractorFeeRow, warrantyCostRow] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT COALESCE(SUM(total_amount), 0) as total_sales
+           FROM orders
+           WHERE status IN ('DELIVERED', 'PAID') AND delivery_date >= ? AND delivery_date <= ?`
+        )
+        .bind(startDate, endDate)
+        .first<{ total_sales: number }>(),
+      this.db
+        .prepare(
+          `SELECT
+             COALESCE(SUM(CASE WHEN tx_type = 'IN_REPAIR' THEN amount ELSE 0 END), 0) as total_repairs,
+             COALESCE(SUM(CASE WHEN tx_type = 'OUT_OPERATING' THEN amount ELSE 0 END), 0) as total_op
+           FROM cash_transactions
+           WHERE tx_type IN ('IN_REPAIR', 'OUT_OPERATING') AND tx_date >= ? AND tx_date <= ?`
+        )
+        .bind(startDate, endDate)
+        .first<{ total_repairs: number; total_op: number }>(),
+      this.db
+        .prepare(
+          `SELECT
+             COALESCE(SUM(
+               CASE
+                 WHEN v.voucher_type = 'OUT_SALE' THEN ABS(l.change_cost_amount)
+                 WHEN v.voucher_type = 'IN_CUSTOMER_RETURN' THEN -ABS(l.change_cost_amount)
+                 ELSE 0
+               END
+             ), 0) as total_cogs,
+             COALESCE(SUM(CASE WHEN v.voucher_type = 'OUT_REPAIR' THEN ABS(l.change_cost_amount) ELSE 0 END), 0) as total_parts,
+             COALESCE(SUM(CASE WHEN v.voucher_type = 'IN_UNUSED_PART' THEN l.change_cost_amount ELSE 0 END), 0) as total_returned
+           FROM inventory_ledger l
+           JOIN inventory_vouchers v ON l.voucher_id = v.id
+           WHERE v.voucher_type IN ('OUT_SALE', 'IN_CUSTOMER_RETURN', 'OUT_REPAIR', 'IN_UNUSED_PART')
+             AND l.record_date >= ? AND l.record_date <= ?`
+        )
+        .bind(startDate, endDate)
+        .first<{ total_cogs: number; total_parts: number; total_returned: number }>(),
+      this.db
+        .prepare(
+          `SELECT COALESCE(SUM(actual_fee), 0) as total_contractor
+           FROM repair_contractor_dispatches
+           WHERE status = 'RETURNED_SUCCESS' AND actual_return_date >= ? AND actual_return_date <= ?`
+        )
+        .bind(startDate, endDate)
+        .first<{ total_contractor: number }>(),
+      this.db
+        .prepare(
+          `SELECT COALESCE(SUM(resolution_cost), 0) as total_warranty
+           FROM warranty_claims
+           WHERE status = 'COMPLETED' AND closed_date >= ? AND closed_date <= ?`
+        )
+        .bind(startDate, endDate)
+        .first<{ total_warranty: number }>(),
+    ]);
 
-    const repairRevRow = this.db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total_repairs
-      FROM cash_transactions
-      WHERE tx_type = 'IN_REPAIR' AND tx_date >= ? AND tx_date <= ?
-    `).bind(startDate, endDate).first<{ total_repairs: number }>();
-
-    const recognizedRevenue = (salesRevRow?.total_sales || 0) + (repairRevRow?.total_repairs || 0);
-
-    // 2. Cost of Goods Sold (delivered orders minus returns)
-    const cogsRow = this.db.prepare(`
-      SELECT COALESCE(SUM(
-        CASE
-          WHEN v.voucher_type = 'OUT_SALE' THEN ABS(l.change_cost_amount)
-          WHEN v.voucher_type = 'IN_CUSTOMER_RETURN' THEN -ABS(l.change_cost_amount)
-          ELSE 0
-        END
-      ), 0) as total_cogs
-      FROM inventory_ledger l
-      JOIN inventory_vouchers v ON l.voucher_id = v.id
-      WHERE v.voucher_type IN ('OUT_SALE', 'IN_CUSTOMER_RETURN') AND l.record_date >= ? AND l.record_date <= ?
-    `).bind(startDate, endDate).first<{ total_cogs: number }>();
-
-    const costOfGoodsSold = cogsRow?.total_cogs || 0;
-
-    // 3. Direct Service Costs (repair parts issued minus unused parts returned + contractor dispatches)
-    const repairPartsCostRow = this.db.prepare(`
-      SELECT COALESCE(SUM(ABS(l.change_cost_amount)), 0) as total_parts
-      FROM inventory_ledger l
-      JOIN inventory_vouchers v ON l.voucher_id = v.id
-      WHERE v.voucher_type = 'OUT_REPAIR' AND l.record_date >= ? AND l.record_date <= ?
-    `).bind(startDate, endDate).first<{ total_parts: number }>();
-
-    const repairPartsReturnedRow = this.db.prepare(`
-      SELECT COALESCE(SUM(l.change_cost_amount), 0) as total_returned
-      FROM inventory_ledger l
-      JOIN inventory_vouchers v ON l.voucher_id = v.id
-      WHERE v.voucher_type = 'IN_UNUSED_PART' AND l.record_date >= ? AND l.record_date <= ?
-    `).bind(startDate, endDate).first<{ total_returned: number }>();
-
-    const netRepairPartsCost = Math.max(0, (repairPartsCostRow?.total_parts || 0) - (repairPartsReturnedRow?.total_returned || 0));
-
-    const contractorFeeRow = this.db.prepare(`
-      SELECT COALESCE(SUM(actual_fee), 0) as total_contractor
-      FROM repair_contractor_dispatches
-      WHERE status = 'RETURNED_SUCCESS' AND actual_return_date >= ? AND actual_return_date <= ?
-    `).bind(startDate, endDate).first<{ total_contractor: number }>();
-
+    const recognizedRevenue = (salesRevRow?.total_sales || 0) + (cashPnlRow?.total_repairs || 0);
+    const operatingExpenses = cashPnlRow?.total_op || 0;
+    const costOfGoodsSold = ledgerPnlRow?.total_cogs || 0;
+    const netRepairPartsCost = Math.max(0, (ledgerPnlRow?.total_parts || 0) - (ledgerPnlRow?.total_returned || 0));
     const directServiceCosts = netRepairPartsCost + (contractorFeeRow?.total_contractor || 0);
-
-    // 4. Warranty Costs
-    const warrantyCostRow = this.db.prepare(`
-      SELECT COALESCE(SUM(resolution_cost), 0) as total_warranty
-      FROM warranty_claims
-      WHERE status = 'COMPLETED' AND closed_date >= ? AND closed_date <= ?
-    `).bind(startDate, endDate).first<{ total_warranty: number }>();
-
     const warrantyCosts = warrantyCostRow?.total_warranty || 0;
-
-    // 5. Operating Expenses
-    const opExpRow = this.db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as total_op
-      FROM cash_transactions
-      WHERE tx_type = 'OUT_OPERATING' AND tx_date >= ? AND tx_date <= ?
-    `).bind(startDate, endDate).first<{ total_op: number }>();
-
-    const operatingExpenses = opExpRow?.total_op || 0;
 
     return calculateFinancialPnL({
       recognizedRevenue,
@@ -222,10 +343,9 @@ export class ReportService {
   }
 
   /**
-   * Generates monthly inventory report (Nhập - Xuất - Tồn - NT19)
-   * INVARIANT KT05 & NT19: Covers both spare parts/accessories (items) AND phone devices (devices)!
+   * Generates monthly inventory report (Nhập - Xuất - Tồn - NT19) using 2 single-pass SQL queries in parallel.
    */
-  generateInventoryNXTReport(startDate: string, endDate: string): {
+  async generateInventoryNXTReport(startDate: string, endDate: string): Promise<{
     items: Array<{
       itemId: number;
       itemCode: string;
@@ -253,158 +373,160 @@ export class ReportService {
       closingQty: number;
       closingCost: number;
     }>;
-  } {
-    const items = this.db.prepare('SELECT id, item_code, name FROM items').all<{ id: number; item_code: string; name: string }>();
+  }> {
+    const [itemRows, deviceRows] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT
+             i.id as itemId,
+             i.item_code as itemCode,
+             i.name as itemName,
+             COALESCE(SUM(CASE WHEN l.record_date < ? THEN l.change_qty ELSE 0 END), 0) as openingQty,
+             COALESCE(SUM(CASE WHEN l.record_date < ? THEN l.change_cost_amount ELSE 0 END), 0) as openingCost,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty > 0 THEN l.change_qty ELSE 0 END), 0) as inQty,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty > 0 THEN l.change_cost_amount ELSE 0 END), 0) as inCost,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty < 0 THEN ABS(l.change_qty) ELSE 0 END), 0) as outQty,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty < 0 THEN ABS(l.change_cost_amount) ELSE 0 END), 0) as outCost
+           FROM items i
+           LEFT JOIN inventory_ledger l ON l.item_id = i.id AND l.record_date <= ?
+           GROUP BY i.id, i.item_code, i.name
+           ORDER BY i.id ASC`
+        )
+        .bind(
+          startDate,
+          startDate,
+          startDate,
+          endDate,
+          startDate,
+          endDate,
+          startDate,
+          endDate,
+          startDate,
+          endDate,
+          endDate
+        )
+        .all<any>(),
+      this.db
+        .prepare(
+          `SELECT
+             d.id as deviceId,
+             d.device_code as deviceCode,
+             d.brand,
+             d.model_name,
+             d.imei1,
+             COALESCE(SUM(CASE WHEN l.record_date < ? THEN l.change_qty ELSE 0 END), 0) as openingQty,
+             COALESCE(SUM(CASE WHEN l.record_date < ? THEN l.change_cost_amount ELSE 0 END), 0) as openingCost,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty > 0 THEN l.change_qty ELSE 0 END), 0) as inQty,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty > 0 THEN l.change_cost_amount ELSE 0 END), 0) as inCost,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty < 0 THEN ABS(l.change_qty) ELSE 0 END), 0) as outQty,
+             COALESCE(SUM(CASE WHEN l.record_date >= ? AND l.record_date <= ? AND l.change_qty < 0 THEN ABS(l.change_cost_amount) ELSE 0 END), 0) as outCost
+           FROM devices d
+           JOIN inventory_ledger l ON l.device_id = d.id AND l.record_date <= ?
+           WHERE d.ownership = 'STORE'
+           GROUP BY d.id, d.device_code, d.brand, d.model_name, d.imei1
+           HAVING openingQty != 0 OR inQty != 0 OR outQty != 0 OR (openingQty + inQty - outQty) != 0
+           ORDER BY d.id ASC`
+        )
+        .bind(
+          startDate,
+          startDate,
+          startDate,
+          endDate,
+          startDate,
+          endDate,
+          startDate,
+          endDate,
+          startDate,
+          endDate,
+          endDate
+        )
+        .all<any>(),
+    ]);
 
-    const itemResults = [];
-    for (const itm of items.results) {
-      // Opening before startDate
-      const openRow = this.db.prepare(`
-        SELECT COALESCE(SUM(change_qty), 0) as qty, COALESCE(SUM(change_cost_amount), 0) as cost
-        FROM inventory_ledger WHERE item_id = ? AND record_date < ?
-      `).bind(itm.id, startDate).first<{ qty: number; cost: number }>();
-
-      // Period In
-      const inRow = this.db.prepare(`
-        SELECT COALESCE(SUM(change_qty), 0) as qty, COALESCE(SUM(change_cost_amount), 0) as cost
-        FROM inventory_ledger WHERE item_id = ? AND record_date >= ? AND record_date <= ? AND change_qty > 0
-      `).bind(itm.id, startDate, endDate).first<{ qty: number; cost: number }>();
-
-      // Period Out
-      const outRow = this.db.prepare(`
-        SELECT COALESCE(SUM(ABS(change_qty)), 0) as qty, COALESCE(SUM(ABS(change_cost_amount)), 0) as cost
-        FROM inventory_ledger WHERE item_id = ? AND record_date >= ? AND record_date <= ? AND change_qty < 0
-      `).bind(itm.id, startDate, endDate).first<{ qty: number; cost: number }>();
-
-      const openingQty = openRow?.qty || 0;
-      const openingCost = openRow?.cost || 0;
-      const inQty = inRow?.qty || 0;
-      const inCost = inRow?.cost || 0;
-      const outQty = outRow?.qty || 0;
-      const outCost = outRow?.cost || 0;
-      const closingQty = openingQty + inQty - outQty;
-      const closingCost = openingCost + inCost - outCost;
-
-      itemResults.push({
-        itemId: itm.id,
-        itemCode: itm.item_code,
-        itemName: itm.name,
-        openingQty,
-        openingCost,
-        inQty,
-        inCost,
-        outQty,
-        outCost,
-        closingQty,
-        closingCost,
-      });
-    }
-
-    // Devices (Phone devices owned by store)
-    const devices = this.db.prepare(`
-      SELECT DISTINCT d.id, d.device_code, d.brand, d.model_name, d.imei1, d.unit_cost
-      FROM devices d
-      JOIN inventory_ledger l ON l.device_id = d.id
-      WHERE d.ownership = 'STORE'
-      ORDER BY d.id ASC
-    `).all<{
-      id: number;
-      device_code: string;
-      brand: string;
-      model_name: string;
-      imei1?: string;
-      unit_cost: number;
-    }>();
-
-    const deviceResults = [];
-    for (const dev of devices.results) {
-      const openRow = this.db.prepare(`
-        SELECT COALESCE(SUM(change_qty), 0) as qty, COALESCE(SUM(change_cost_amount), 0) as cost
-        FROM inventory_ledger WHERE device_id = ? AND record_date < ?
-      `).bind(dev.id, startDate).first<{ qty: number; cost: number }>();
-
-      const inRow = this.db.prepare(`
-        SELECT COALESCE(SUM(change_qty), 0) as qty, COALESCE(SUM(change_cost_amount), 0) as cost
-        FROM inventory_ledger WHERE device_id = ? AND record_date >= ? AND record_date <= ? AND change_qty > 0
-      `).bind(dev.id, startDate, endDate).first<{ qty: number; cost: number }>();
-
-      const outRow = this.db.prepare(`
-        SELECT COALESCE(SUM(ABS(change_qty)), 0) as qty, COALESCE(SUM(ABS(change_cost_amount)), 0) as cost
-        FROM inventory_ledger WHERE device_id = ? AND record_date >= ? AND record_date <= ? AND change_qty < 0
-      `).bind(dev.id, startDate, endDate).first<{ qty: number; cost: number }>();
-
-      const openingQty = openRow?.qty || 0;
-      const openingCost = openRow?.cost || 0;
-      const inQty = inRow?.qty || 0;
-      const inCost = inRow?.cost || 0;
-      const outQty = outRow?.qty || 0;
-      const outCost = outRow?.cost || 0;
-      const closingQty = openingQty + inQty - outQty;
-      const closingCost = openingCost + inCost - outCost;
-
-      // Include if active or in stock
-      if (openingQty !== 0 || inQty !== 0 || outQty !== 0 || closingQty !== 0) {
-        deviceResults.push({
-          deviceId: dev.id,
-          deviceCode: dev.device_code,
-          deviceName: `${dev.brand} ${dev.model_name}`,
-          imei: dev.imei1 || '',
-          openingQty,
-          openingCost,
-          inQty,
-          inCost,
-          outQty,
-          outCost,
-          closingQty,
-          closingCost,
-        });
-      }
-    }
-
-    return { items: itemResults, devices: deviceResults };
+    return {
+      items: (itemRows.results || []).map((r: any) => ({
+        itemId: r.itemId,
+        itemCode: r.itemCode,
+        itemName: r.itemName,
+        openingQty: r.openingQty,
+        openingCost: r.openingCost,
+        inQty: r.inQty,
+        inCost: r.inCost,
+        outQty: r.outQty,
+        outCost: r.outCost,
+        closingQty: r.openingQty + r.inQty - r.outQty,
+        closingCost: r.openingCost + r.inCost - r.outCost,
+      })),
+      devices: (deviceRows.results || []).map((r: any) => ({
+        deviceId: r.deviceId,
+        deviceCode: r.deviceCode,
+        deviceName: `${r.brand} ${r.model_name}`,
+        imei: r.imei1 || '',
+        openingQty: r.openingQty,
+        openingCost: r.openingCost,
+        inQty: r.inQty,
+        inCost: r.inCost,
+        outQty: r.outQty,
+        outCost: r.outCost,
+        closingQty: r.openingQty + r.inQty - r.outQty,
+        closingCost: r.openingCost + r.inCost - r.outCost,
+      })),
+    };
   }
 
-  /**
-   * Month-end closing process: locks period and takes snapshot (NT21, KT28)
-   */
   async lockAccountingPeriod(periodName: string, userId: number): Promise<void> {
     const bounds = getPeriodBounds(periodName);
-    const existing = this.db.prepare('SELECT id, status FROM accounting_periods WHERE period_name = ?')
+    const existing = await this.db
+      .prepare('SELECT id, status FROM accounting_periods WHERE period_name = ?')
       .bind(periodName)
       .first<{ id: number; status: string }>();
 
-    const pnlReport = this.generateFinancialPnLReport(bounds.startDate, bounds.endDate);
-    const nxtReport = this.generateInventoryNXTReport(bounds.startDate, bounds.endDate);
+    if (existing && existing.status === 'LOCKED') {
+      throw new Error('PERIOD_ALREADY_LOCKED: Kỳ này đã được chốt khóa');
+    }
+
+    const [pnlReport, nxtReport] = await Promise.all([
+      this.generateFinancialPnLReport(bounds.startDate, bounds.endDate),
+      this.generateInventoryNXTReport(bounds.startDate, bounds.endDate),
+    ]);
     const snapshotJson = JSON.stringify({ pnl: pnlReport, nxt: nxtReport });
     const nowISO = new Date().toISOString();
 
     if (existing) {
-      if (existing.status === 'LOCKED') {
-        throw new Error('PERIOD_ALREADY_LOCKED: Kỳ này đã được chốt khóa');
-      }
-      this.db.getRawDb().prepare(`
-        UPDATE accounting_periods
-        SET status = 'LOCKED', locked_by = ?, locked_at = ?, report_snapshot_json = ?, updated_at = ?
-        WHERE id = ?
-      `).run(userId, nowISO, snapshotJson, nowISO, existing.id);
+      await sqlStmt(
+        this.db,
+        `UPDATE accounting_periods
+         SET status = 'LOCKED', locked_by = ?, locked_at = ?, report_snapshot_json = ?, updated_at = ?
+         WHERE id = ?`,
+        userId,
+        nowISO,
+        snapshotJson,
+        nowISO,
+        existing.id
+      ).run();
     } else {
-      this.db.getRawDb().prepare(`
-        INSERT INTO accounting_periods (
-          period_name, start_date, end_date, status, locked_by, locked_at, report_snapshot_json
-        ) VALUES (?, ?, ?, 'LOCKED', ?, ?, ?)
-      `).run(periodName, bounds.startDate, bounds.endDate, userId, nowISO, snapshotJson);
+      await sqlStmt(
+        this.db,
+        `INSERT INTO accounting_periods (
+           period_name, start_date, end_date, status, locked_by, locked_at, report_snapshot_json
+         ) VALUES (?, ?, ?, 'LOCKED', ?, ?, ?)`,
+        periodName,
+        bounds.startDate,
+        bounds.endDate,
+        userId,
+        nowISO,
+        snapshotJson
+      ).run();
     }
   }
 
-  /**
-   * Reopens a locked accounting period with mandatory reason (NT22, KT29).
-   */
   async reopenAccountingPeriod(periodName: string, userId: number, reason: string): Promise<void> {
     if (!reason || reason.trim().length < 5) {
       throw new Error('MANDATORY_REASON_REQUIRED: Mở lại kỳ bắt buộc phải nhập lý do chi tiết (tối thiểu 5 ký tự)');
     }
 
-    const existing = this.db.prepare('SELECT id, status FROM accounting_periods WHERE period_name = ?')
+    const existing = await this.db
+      .prepare('SELECT id, status FROM accounting_periods WHERE period_name = ?')
       .bind(periodName)
       .first<{ id: number; status: string }>();
 
@@ -413,18 +535,26 @@ export class ReportService {
     }
 
     const nowISO = new Date().toISOString();
-
-    this.db.getRawDb().prepare(`
-      UPDATE accounting_periods
-      SET status = 'OPEN', reopened_by = ?, reopened_at = ?, reopen_reason = ?, updated_at = ?
-      WHERE id = ?
-    `).run(userId, nowISO, reason, nowISO, existing.id);
-
-    // Audit log
-    this.db.getRawDb().prepare(`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_values)
-      VALUES (?, 'REOPEN_ACCOUNTING_PERIOD', 'accounting_periods', ?, ?)
-    `).run(userId, periodName, `status=OPEN,reason=${reason}`);
+    await this.db.batch([
+      sqlStmt(
+        this.db,
+        `UPDATE accounting_periods
+         SET status = 'OPEN', reopened_by = ?, reopened_at = ?, reopen_reason = ?, updated_at = ?
+         WHERE id = ?`,
+        userId,
+        nowISO,
+        reason,
+        nowISO,
+        existing.id
+      ),
+      sqlStmt(
+        this.db,
+        `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_values)
+         VALUES (?, 'REOPEN_ACCOUNTING_PERIOD', 'accounting_periods', ?, ?)`,
+        userId,
+        periodName,
+        `status=OPEN,reason=${reason}`
+      ),
+    ]);
   }
 }
-

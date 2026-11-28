@@ -112,12 +112,16 @@ describe('Demo Local Acceptance: Direct Sale, Reconciled Seed, Migration & Zalo 
 
     // 5. Managerial P&L check: 20M revenue - 16M COGS = 4M Gross Profit
     const reportService = new ReportService(db);
-    const pnl = reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
+    const pnl = await reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
     expect(pnl.netRevenue).toBeGreaterThanOrEqual(20000000);
     expect(pnl.grossProfit).toBeGreaterThanOrEqual(4000000);
 
-    // 6. Public warranty lookup by customer phone (0901000001)
-    const pubRes = await app.request('/api/public/warranty/phone?phone=0901000001');
+    // 6. Public warranty lookup by customer phone (0901000001) via POST JSON
+    const pubRes = await app.request('/api/public/warranty/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '0901000001' }),
+    });
     expect(pubRes.status).toBe(200);
     const pubData = await pubRes.json();
     expect(pubData.success).toBe(true);

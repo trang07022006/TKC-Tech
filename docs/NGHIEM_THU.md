@@ -1,51 +1,55 @@
-# TKC Tech - Biên Bản Nghiệm Thu Kỹ Thuật (NGHIEM_THU.md)
+# TKC Tech — Biên Bản Nghiệm Thu Bảo Mật & Vận Hành Thật (NGHIEM_THU.md)
 
-**Ngày cập nhật:** 18/11/2026  
-**Phạm vi đánh giá:** Toàn bộ mã nguồn backend, hợp đồng client/API (`src/client/api.ts`), cơ sở dữ liệu SQLite/D1 migrations, kịch bản CLI vận hành và bộ kiểm thử tự động trong kho mã nguồn.
-
----
-
-## 1. Tóm Tắt Trung Thực Kết Quả Xác Minh Tự Động
-
-### A. Phần Đã Kiểm Chứng Tự Động (Đạt 100% Trong Môi Trường Kiểm Thử)
-- **Biên dịch TypeScript + Vite (`npm run build`):** Đạt sạch (`tsc -b && vite build`), 0 lỗi kiểu dữ liệu, xuất gói sản phẩm vào `dist/`.
-- **Bộ kiểm thử tự động (`npm test` — Vitest v2.1.9 trên Node 24 + SQLite in-memory):** **38/38 test files đạt, 152/152 ca kiểm thử đạt**, bao gồm:
-  - **14/14 ca hồi quy gốc R01–R14** ([review_regressions_original.test.ts](file:///c:/Users/lletr/Downloads/TKC%20tech/tests/integration/review_regressions_original.test.ts)) giữ đúng ý nghĩa gốc: API bán hàng, chặn âm kho linh kiện, thu cũ đổi mới đúng giá vốn/bảo hành, chặn bán lại máy đã bán, chặn cọc lùi kỳ khóa, thu nợ đồng bộ đơn & `current_balance`, chặn ẩn danh khi còn cọc/bảo hành sửa, hoàn linh kiện từng phần nhiều lần, hoàn linh kiện trừ chi phí P&L, khôi phục backup cũ không hồi sinh PII đã xóa sau đó, trả token bảo hành sau bàn giao sửa, NXT gồm điện thoại, chặn trùng IMEI chéo khe 1/2.
-  - **14/14 ca hợp đồng Client API thực tế & bất biến tiền (`N01–N13`, `F01`, `F10`, `F11`)** ([client_contracts_e2e.test.ts](file:///c:/Users/lletr/Downloads/TKC%20tech/tests/integration/client_contracts_e2e.test.ts)): gọi trực tiếp các hàm trong `src/client/api.ts` vào Hono thực và SQLite thực, xác minh bỏ tự đăng nhập/admin giả, logout thu hồi session trên server, đồng nhất payload tạo đơn bán/nhập kho/xuất linh kiện sửa/kiểm kê/mở kỳ/cấu hình cửa hàng, lưu SĐT liên hệ riêng trên phiếu sửa & bảo hành, số dư quỹ có chiều thu/chi bảo toàn tổng, chuyển khoản sửa chữa vào đúng tài khoản ngân hàng, doanh thu không biến mất sau khi thu hết nợ, chống ghi trùng bằng `Idempotency-Key` (và 409 khi lệch payload), ngoại lệ đồng hồ bảo hành (chưa đến ngày hiệu lực, trạng thái tạm dừng `SUSPENDED`, tra QR/token hồ sơ hết hạn đồng nhất với tra SĐT), và lưu ghi chú xử lý bảo hành có audit log.
-  - **28/28 ca nghiệm thu HTTP Backend (`BA01–BA28`)** và **6/6 ca nối luồng nghiệp vụ (`frontend_api_wiring.test.ts`)**.
-- **Runtime & công cụ vận hành:** Đã bổ sung máy chủ độc lập (`src/server/server.ts`, lệnh `npm start`), các script CLI thực thi được (`scripts/migrate.ts`, `scripts/backup.ts`, `scripts/restore.ts`), đặc tả OpenAPI 3.1.1 (`docs/openapi.yaml`) và cấu hình mẫu Cloudflare (`wrangler.toml`).
-
-### B. Phần Chưa Nghiệm Thu Trong Đợt Này (Cần Xác Minh Bổ Sung Trước Khi Đưa Vào Vận Hành Thật)
-- **Kiểm thử trình duyệt thực tế (Real Browser E2E):** Chưa thực hiện thao tác click/nhập form trực tiếp qua trình duyệt thật trên desktop và điện thoại 360–390px. *(Lưu ý: tệp `tests/e2e/responsive_ui.test.ts` chỉ kiểm tra tĩnh mã nguồn/CSS, không thay thế kiểm thử trình duyệt thật).*
-- **In phiếu A4/A5 và quét mã QR thực tế:** Chưa kiểm thử in trên máy in vật lý và quét QR bằng camera điện thoại.
-- **Triển khai môi trường thử nghiệm (Staging) trên hạ tầng đích (Cloudflare Workers + D1):** Chưa triển khai lên Cloudflare (theo nguyên tắc không tự tạo dịch vụ đám mây hoặc triển khai công khai khi chưa có chỉ đạo).
-- **Đánh giá bảo mật độc lập & Kiểm thử tải:** Các bảng đối chiếu OWASP ASVS / WCAG trong `docs/BACKEND_GAP_MATRIX.md` là tự đánh giá theo mã nguồn, chưa phải chứng nhận kiểm định độc lập.
-- **Chính sách vận hành thực tế:** 10 mục trong `docs/CAN_CHOT.md` vẫn đang chờ chủ cửa hàng chốt.
+**Ngày cập nhật:** 25/11/2026  
+**Nhánh làm việc:** `release/chuan-bi-van-hanh-that`  
+**Môi trường đã kiểm thử:** Node.js `v24.19.0` (`node:sqlite` native), npm `11.17.0`, Windows PowerShell.
 
 ---
 
-## 2. Trạng Thái Theo Nhóm Vấn Đề Rà Soát 18/11/2026 (F01 – F12)
+## 1. Kết Quả Khắc Phục 16 Phát Hiện Bảo Mật + 12 Lỗi Nghiệp Vụ/Toàn Vẹn Bổ Sung
 
-| Mã | Hạng Mục | Trạng Thái Sau Sửa | Bằng Chứng Kiểm Thử |
-|---|---|---|---|
-| **F01** | Bỏ tự đăng nhập & admin giả; logout thu hồi session trên server | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`N01 + F01`), `src/client/api.ts`, `src/client/App.tsx`, `LoginPage.tsx` |
-| **F02** | Sửa 5 lỗi build TypeScript & 2 lời gọi hàm runtime không tồn tại | ✅ Đã sửa & kiểm thử | `npm run build` đạt 0 lỗi; `client_contracts_e2e.test.ts` (`N11`) |
-| **F03** | Doanh thu không bị loại khỏi P&L khi đơn chuyển sang `PAID` | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`N08`), `report_service.ts` |
-| **F04** | Chiều thu/chi quỹ, bảo toàn tổng khi chuyển nội bộ, đồng bộ `current_balance`, chuyển khoản sửa đúng TK ngân hàng | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`N07`, `N12`), `review_regressions_original.test.ts` (`R06`) |
-| **F05** | Đồng nhất hợp đồng client/API (đơn bán, nhập kho, xuất linh kiện, NXT, chọn kỳ ngày, mở kỳ, cài đặt cửa hàng, backup) | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`N02`, `N03`, `N06`, `N09`, `N13`), `frontend_api_wiring.test.ts` |
-| **F06** | Lưu SĐT liên hệ & thông tin tiếp nhận riêng trên phiếu sửa & bảo hành, không ghi đè khách gốc | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`N04`, `N05`) |
-| **F07** | Xử lý `Idempotency-Key` thực tế trên middleware HTTP (trả kết quả cũ khi retry, 409 khi lệch payload) | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`N10`), `src/server/app.ts` |
-| **F08** | Chặn ẩn danh khi còn cọc / bảo hành sửa; khôi phục backup cũ không làm sống lại PII đã xóa | ✅ Đã sửa & kiểm thử | `review_regressions_original.test.ts` (`R07`, `R08`, `R11`) |
-| **F09** | Hoàn linh kiện từng phần nhiều lần, giảm chi phí sửa trong P&L, chặn trùng IMEI chéo khe 1/2 | ✅ Đã sửa & kiểm thử | `review_regressions_original.test.ts` (`R09`, `R10`, `R14`), `repairs_cost.test.ts` |
-| **F10** | Đếm ngày BH xét ngày bắt đầu, phân biệt `SUSPENDED`, tra QR hồ sơ hết hạn đồng nhất tra SĐT, trả token BH sửa | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`F10`), `review_regressions_original.test.ts` (`R12`) |
-| **F11** | Lưu thật ghi chú xử lý bảo hành qua `PATCH /api/v1/admin/warranties/claims/:id` có audit log | ✅ Đã sửa & kiểm thử | `client_contracts_e2e.test.ts` (`N05 + F11`), `WarrantiesPage.tsx` |
-| **F12** | Bổ sung standalone server, CLI `migrate/backup/restore`, `wrangler.toml`, `openapi.yaml` và chuẩn hóa hồ sơ nghiệm thu trung thực | ✅ Đã bổ sung; chờ kiểm thử staging/browser | `src/server/server.ts`, `scripts/migrate.ts`, `scripts/backup.ts`, `scripts/restore.ts`, `docs/openapi.yaml` |
+1. **Khóa máy chủ dev & Tách dữ liệu khỏi thư mục web (#1):**
+   - `vite.config.ts` lắng nghe duy nhất `127.0.0.1`, giới hạn `allowedHosts` cục bộ, thiết lập `server.fs.strict = true` kèm danh sách chặn và middleware trả `403` cho mọi yêu cầu chạm `/data`, `/backups`, `/migrations`, `/scripts`, `.env`, `.db*`, `.enc*`, `.tombstones*`, `.key`, `.pem`.
+   - `src/server/db/db_config.ts` mặc định lưu database thật (`~/.tkc-tech/data/tkc_tech.db`) và bản sao lưu (`~/.tkc-tech/backups`) hoàn toàn nằm **ngoài thư mục mã nguồn**, snapshot tạm đặt tại thư mục tạm hệ điều hành (`os.tmpdir()`).
+2. **Mã hóa sao lưu thật trên giao diện & CLI (#2, #3, #12):**
+   - Khóa hẳn `GET /api/v1/admin/settings/backup/export` (`405`), chuyển sang `POST` yêu cầu khóa mã hóa tối thiểu 8 ký tự, tạo snapshot `VACUUM INTO`, mã hóa `AES-256-GCM + scrypt + SHA-256` và tải tệp `.enc.json` không lộ dữ liệu trần hay băm mật khẩu.
+   - `scripts/backup.ts` không còn tự sinh hoặc in khóa ra log; chặn xuất không mã hóa trên production.
+   - `POST /api/v1/admin/settings/backup/drill` chạy diễn tập thật qua mã hóa/giải mã, chạy migrations thật trên tệp SQLite tạm cô lập, đo thật `PRAGMA foreign_key_check` (`fk_violations`), đối soát đủ 27 bảng và xác nhận 0 SĐT sót sau ẩn danh.
+3. **Khôi phục an toàn không làm mất dữ liệu đích & chống tái xuất hiện khách đã ẩn danh (#5, #6):**
+   - `scripts/restore.ts` giải mã và kiểm tra định dạng trên bộ nhớ trước, phục hồi vào tệp staging riêng, kiểm tra `PRAGMA foreign_key_check = 0` xong mới hoán đổi nguyên tử vào tệp đích; chọn nhầm khóa hoặc tệp hỏng kể cả khi có `--force` vẫn giữ nguyên 100% database đang chạy.
+   - `PrivacyService.anonymizeCustomer` ghi `.tombstones.json` nguyên tử ngay trong giao dịch (lỗi ghi đĩa sẽ rollback); `scripts/restore.ts` báo lỗi khi `.tombstones.json` hỏng và ở chế độ `NODE_ENV=production` chặn khôi phục máy mới nếu thiếu `--tombstones`, `--source` hoặc `--allow-quarantine` (tạm khóa `/api/public/*` với `503` cho đến khi xác minh).
+4. **Chống rò SĐT sau ẩn danh & giữ liên kết khách khi đổi máy bảo hành (#4, #7):**
+   - Bỏ ghi `contact_phone` vào `audit_logs`; bỏ lưu response body vào `idempotency_records` trên các route nhạy cảm và dọn tự động sau 1 giờ; ẩn danh khách hàng quét sạch cả `partners`, `repair_tickets`, `warranty_claims`, `contact_logs`, `customer_access_tokens`, `audit_logs` và `idempotency_records`.
+   - Thêm migration `0006_security_integrity_hardening.sql` bổ sung `customer_id` và `source_entitlement_id` trên `warranty_entitlements`; máy đổi bảo hành giữ nguyên liên kết khách hàng cho cả tra cứu SĐT công khai lẫn chặn ẩn danh khi quyền mới còn hạn.
+5. **Phiên quản trị 8 giờ dùng cookie `HttpOnly` + `CSRF`, chống đua đổi mật khẩu, chống giả IP & chống SSRF (#8, #9, #10, #11):**
+   - Phiên đăng nhập rút xuống 8 giờ (`Max-Age=28800`), cấp qua cookie `HttpOnly; SameSite=Strict` kèm `X-CSRF-Token` lưu trên RAM (không lưu token vào `localStorage`), thu hẹp CORS không dùng `*`, bổ sung `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+   - Bổ sung `credential_version` chống đua giữa `login()` và `changePassword()` / `lockAdminUser()`.
+   - Tắt `GET /api/public/*/phone` (`405`, chỉ dùng `POST` JSON); chỉ tin `X-Forwarded-For` / `CF-Connecting-IP` khi `TRUST_PROXY=true`; giới hạn kích thước bộ nhớ rate-limiter (`5000` khóa) theo cả IP lẫn SĐT.
+   - `ExchangeRateService` khóa chặt CSV URL chỉ cho phép `https://docs.google.com/spreadsheets/...` hoặc `*.googleusercontent.com`, kiểm tra từng bước chuyển hướng (`redirect: 'manual'`) và giới hạn dung lượng `64 KB`.
+6. **Toàn vẹn công nợ, tồn kho, khóa sổ kỳ & đồng thời đa quản trị (#13–#16 + lỗi bổ sung #17–#28):**
+   - `ReportService.settleDebt` phân tách chuẩn thu nợ `RECEIVABLE` (`IN_DEBT_COLLECTION`, tăng quỹ) và trả nợ `PAYABLE` (`OUT_PURCHASE` / `OUT_CONTRACTOR`, trừ quỹ, kiểm tra đủ tiền, chặn trả vượt dư nợ) theo `debt_id`.
+   - Chặn số lượng `<= 0` / không nguyên và chặn đóng lặp trên bảo hành (`resolveWithPartReplacement`, `resolveWithDeviceReplacement`) và xuất linh kiện sửa chữa (`issuePartsForRepair`).
+   - Áp dụng `assertPeriodUnlocked` và ngày Việt Nam (`Asia/Ho_Chi_Minh`) cho `cancelRepair`, `updateSupplierReimbursement`, `receiveFromContractor` và `cancelDeposit`.
+   - Loại bỏ hoàn toàn mọi `await` bên trong `BEGIN IMMEDIATE ... COMMIT` (`recordTradeIn`, `deliverRepair`, `resolveWithDeviceReplacement`).
+   - Sửa thêm các lỗi tìm ra khi rà soát: hoàn cọc vượt tiền cọc/thiếu quỹ/thiếu `account_id` (#17, #27), chuyển kho linh kiện theo vị trí & chặn chuyển máy đã bán (#18), trả hàng NCC cho cả máy và linh kiện đúng vị trí tồn (#19, #28), kiểm kê lấy tồn sổ sách thật trong DB thay vì tin số client gửi (#20), loại đơn `DRAFT`/`DEPOSITED`/`RETURNED` khỏi `recognizedRevenue` của `/orders` (#22), đưa `remaining_debt = 0` và thu hồi cả quyền đổi máy khi trả hàng (#24).
 
 ---
 
-## 3. Điều Kiện Bắt Buộc Trước Khi Đưa Vào Vận Hành Thật
+## 2. Kết Quả Kiểm Thử & Diễn Tập Thực Tế
 
-1. Chốt toàn bộ 10 mục chính sách kinh doanh và pháp lý trong `docs/CAN_CHOT.md`.
-2. Thực hiện kiểm thử thao tác trình duyệt thực tế (desktop + di động 360–390px) và in thử biểu mẫu A4/A5 + quét mã QR.
-3. Triển khai môi trường staging sạch (chạy `npm run migrate`, không chạy dữ liệu mẫu), diễn tập `npm run backup` và `npm run restore`.
-4. Khởi tạo 3 tài khoản quản trị thật với mật khẩu riêng mạnh và đối chiếu số dư mở sổ thực tế.
+- **`npm.cmd audit --omit=dev`:** **`0` lỗ hổng runtime** (6 cảnh báo dev chỉ thuộc `vitest`/`esbuild`, không chạy trong `npm start`).
+- **`npm.cmd test`:** **`52/52` tệp kiểm thử đạt (`212/212` ca PASS)**, gồm 2 bộ kiểm thử bảo mật & toàn vẹn mới (`security_audit_16_plus_fixes.test.ts` và `integrity_financial_extra_fixes.test.ts`).
+- **`npm.cmd run build`:** `tsc -b && vite build` đạt **0 lỗi** trong `3.98s`.
+- **Diễn tập thao tác nhân viên thật trên máy chủ `NODE_ENV=production` độc lập:**
+  - Đăng nhập cookie `HttpOnly` + `X-CSRF-Token` (xác nhận thiếu CSRF bị chặn `403`).
+  - Tải bản sao lưu mã hóa từ nút giao diện (`POST /backup/export`) -> xác nhận không chứa SĐT/mật khẩu trần -> thử khôi phục sai khóa với `--force` xác nhận DB đang chạy không bị mất -> thử khôi phục máy mới thiếu tombstone bị chặn ở `NODE_ENV=production` -> khôi phục hợp lệ kèm `.tombstones.json` sang DB mới và đối soát `verify-restore` đạt `0` lỗi khóa ngoại.
+  - Khởi động lại máy chủ trên DB mới: xác nhận khách đã ẩn danh vẫn ẩn danh (`0` kết quả tra cứu), khách đã đổi máy bảo hành tra SĐT qua `POST` thấy quyền bảo hành máy mới còn hiệu lực (`GET` trả `405`) và bị chặn ẩn danh (`eligible: false`).
+- **Trạng thái DB:** `C:\Users\lletr\.tkc-tech\data\tkc_tech.db` đã migrate đủ `0001..0006` sạch (`0` giao dịch); `data/tkc_tech_dev.db` cũ vẫn được giữ nguyên chờ chủ cửa hàng xác nhận.
+
+---
+
+## 3. Hạng Mục Hạ Tầng Cần Kiểm Tra Khi Lên Hosting Thật
+
+1. **HTTPS/TLS & `COOKIE_SECURE=true`:** Kiểm tra biểu tượng khóa TLS trên trình duyệt điện thoại và HTTP tự chuyển sang HTTPS.
+2. **Reverse Proxy & `TRUST_PROXY`:** Chỉ đặt `TRUST_PROXY=true` khi chạy sau proxy tin cậy có ghi đè `X-Forwarded-For` / `X-Forwarded-Proto`; khai báo `ALLOWED_ORIGINS` đúng tên miền cửa hàng.
+3. **Ổ đĩa bền vững (`DB_PATH`) & Sao lưu ngoài máy (`BACKUP_DIR` + `.tombstones.json`):** Đảm bảo `DB_PATH` nằm trên Persistent Volume, tạo bản sao lưu định kỳ ra ngoài máy chủ kèm tệp `.tombstones.json` để chống tái xuất hiện dữ liệu khách đã ẩn danh khi đổi máy chủ.

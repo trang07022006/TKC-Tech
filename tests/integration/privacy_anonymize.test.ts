@@ -26,7 +26,7 @@ describe('Phase 7: Privacy Anonymization & Transactional Data Preservation (TH31
 
   it('TH31 & NT23 & KT34: Anonymizes customer PII while completely preserving sales history and revenue totals', async () => {
     // Verify eligibility
-    const evalResult = privacyService.evaluatePartner(1);
+    const evalResult = await privacyService.evaluatePartner(1);
     expect(evalResult.isEligible).toBe(true);
 
     // Anonymize

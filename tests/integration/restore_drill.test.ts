@@ -56,18 +56,18 @@ describe('Phase 7: Backup & Restore Drill to Independent Database (TH32, NT24, N
     `);
   });
 
-  it('TH32 & NT24 & NT25 & KT35: Creates backup, restores to separate DB, re-applies privacy restrictions, achieves 100% parity', () => {
+  it('TH32 & NT24 & NT25 & KT35: Creates backup, restores to separate DB, re-applies privacy restrictions, achieves 100% parity', async () => {
     // 1. Export backup manifest (NT24)
-    const backup = backupService.createBackup();
+    const backup = await backupService.createBackup();
     expect(backup.tables['admin_users']).toHaveLength(3);
     expect(backup.tables['devices']).toHaveLength(2);
     expect(backup.tables['orders']).toHaveLength(1);
 
     // 2. Restore into targetDb (NT25, KT35)
-    backupService.restoreToTargetDatabase(backup, targetDb);
+    await backupService.restoreToTargetDatabase(backup, targetDb);
 
     // 3. Verify parity across all key indicators
-    const parity = backupService.verifyParity(targetDb);
+    const parity = await backupService.verifyParity(targetDb);
     expect(parity.isMatch).toBe(true);
     expect(parity.details['admin_users'].src).toBe(3);
     expect(parity.details['admin_users'].dst).toBe(3);

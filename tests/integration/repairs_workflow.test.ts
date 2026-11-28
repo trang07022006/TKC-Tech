@@ -102,7 +102,7 @@ describe('Phase 4: Repair Workflow, Contractor Dispatch & Custody Assets (NT08, 
     });
 
     // Stock decreased from 10 to 9
-    expect(invService.getPartStockBalance(1).totalQty).toBe(9);
+    expect((await invService.getPartStockBalance(1)).totalQty).toBe(9);
 
     // 4. Dispatch phone to external glass technician for ép kính (fee 150.000 VND) (NT10, KT16)
     const dispatch = await repairService.dispatchToContractor({

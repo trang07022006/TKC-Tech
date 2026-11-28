@@ -70,7 +70,7 @@ describe('Phase 6: Cash Flow Classification & Debt Settlements (KT26)', () => {
     expect(trfTxs?.cnt).toBe(2);
 
     // Invariant: P&L revenue and expenses are completely unaffected
-    const pnl = reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
+    const pnl = await reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
     expect(pnl.netRevenue).toBe(0);
     expect(pnl.managerialNetProfit).toBe(0);
   });

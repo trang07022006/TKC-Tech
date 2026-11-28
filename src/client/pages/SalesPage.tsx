@@ -1,11 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { ShoppingCart, Plus, Printer, RefreshCw, CheckCircle2, X, AlertCircle, RotateCcw, DollarSign, ShieldCheck } from 'lucide-react';
 import { formatVND } from '../../domain/money';
+import { AppleModelThumb } from '../components/AppleModelThumb';
 import { PrintInvoice } from '../components/PrintInvoice';
+import { PaginationBar } from '../components/PaginationBar';
 import { salesApi, inventoryApi, partnersApi } from '../api';
 
 export const SalesPage: React.FC = () => {
   const [orders, setOrders] = useState<any[]>([]);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersMeta, setOrdersMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [salesSummary, setSalesSummary] = useState({
+    totalOrders: 0,
+    recognizedRevenue: 0,
+    deliveredCount: 0,
+    totalReceivables: 0,
+  });
   const [loading, setLoading] = useState(false);
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<any>(null);
 
@@ -16,7 +26,7 @@ export const SalesPage: React.FC = () => {
   const [deliveringOrder, setDeliveringOrder] = useState<any>(null);
   const [showReturnModal, setShowReturnModal] = useState(false);
   const [returningOrder, setReturningOrder] = useState<any>(null);
-  const [returnReason, setReturnReason] = useState('Khách hàng đổi ý / trả lại máy');
+  const [returnReason, setReturnReason] = useState('');
   const [returnPaymentMethod, setReturnPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
 
   // Form selections & data
@@ -27,63 +37,95 @@ export const SalesPage: React.FC = () => {
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState<number | null>(null);
   const [orderType, setOrderType] = useState<'SALE' | 'DEPOSIT'>('SALE');
-  const [salePrice, setSalePrice] = useState<number | ''>(15000000);
-  const [depositAmount, setDepositAmount] = useState<number | ''>(2000000);
+  const [salePrice, setSalePrice] = useState<number | ''>('');
+  const [depositAmount, setDepositAmount] = useState<number | ''>('');
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'SPLIT'>('CASH');
   const [warrantyMonths, setWarrantyMonths] = useState<number | ''>(12);
 
   // Trade-in State
   const [tradeInCustomerId, setTradeInCustomerId] = useState<number | null>(null);
   const [tradeInNewDeviceId, setTradeInNewDeviceId] = useState<number | null>(null);
-  const [tradeInNewPrice, setTradeInNewPrice] = useState<number | ''>(20000000);
+  const [tradeInNewPrice, setTradeInNewPrice] = useState<number | ''>('');
   const [tradeInOldBrand, setTradeInOldBrand] = useState('Apple');
-  const [tradeInOldModel, setTradeInOldModel] = useState('iPhone 11 64GB');
-  const [tradeInOldImei, setTradeInOldImei] = useState('359000000099999');
-  const [tradeInOldValuation, setTradeInOldValuation] = useState<number | ''>(6000000);
-  const [tradeInOldCondition, setTradeInOldCondition] = useState('Máy đẹp 98%, pin 85%');
+  const [tradeInOldModel, setTradeInOldModel] = useState('');
+  const [tradeInOldImei, setTradeInOldImei] = useState('');
+  const [tradeInOldValuation, setTradeInOldValuation] = useState<number | ''>('');
+  const [tradeInOldCondition, setTradeInOldCondition] = useState('');
   const [tradeInPaymentMethod, setTradeInPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
 
   // Deliver Modal State
   const [deliverPaymentMethod, setDeliverPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const loadOrdersPage = async (targetPage = ordersPage) => {
+    const ordersRes = await salesApi.getOrders({ page: targetPage, limit: 10 });
+    if (ordersRes.orders) {
+      setOrders(ordersRes.orders);
+      setOrdersMeta({
+        page: ordersRes.page || targetPage,
+        totalPages: ordersRes.totalPages || 1,
+        total: ordersRes.total ?? ordersRes.orders.length,
+      });
+      if (ordersRes.summary) {
+        setSalesSummary({
+          totalOrders: ordersRes.summary.totalOrders ?? ordersRes.total ?? 0,
+          recognizedRevenue: ordersRes.summary.recognizedRevenue ?? 0,
+          deliveredCount: ordersRes.summary.deliveredCount ?? 0,
+          totalReceivables: ordersRes.summary.totalReceivables ?? 0,
+        });
+      }
+    }
+  };
+
+  const loadDropdownOptions = async () => {
+    const [partnersRes, devicesRes] = await Promise.all([
+      partnersApi.getPartners({ is_customer: 1, limit: 200 }),
+      inventoryApi.getDevices({ status: 'IN_STOCK', limit: 200 }),
+    ]);
+
+    if (partnersRes.partners) {
+      setCustomers(partnersRes.partners);
+      if (partnersRes.partners.length > 0) {
+        setSelectedCustomerId((prev) => prev || partnersRes.partners[0].id);
+        setTradeInCustomerId((prev) => prev || partnersRes.partners[0].id);
+      }
+    }
+
+    if (devicesRes.devices) {
+      setAvailableDevices(devicesRes.devices);
+      if (devicesRes.devices.length > 0) {
+        setSelectedDeviceId(devicesRes.devices[0].id);
+        setTradeInNewDeviceId(devicesRes.devices[0].id);
+      }
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const ordersRes = await salesApi.getOrders();
-      if (ordersRes.orders) {
-        setOrders(ordersRes.orders);
-      }
-
-      const partnersRes = await partnersApi.getPartners({ is_customer: 1 });
-      if (partnersRes.partners) {
-        setCustomers(partnersRes.partners);
-        if (partnersRes.partners.length > 0) {
-          setSelectedCustomerId(partnersRes.partners[0].id);
-          setTradeInCustomerId(partnersRes.partners[0].id);
-        }
-      }
-
-      const devicesRes = await inventoryApi.getDevices({ status: 'IN_STOCK' });
-      if (devicesRes.devices) {
-        setAvailableDevices(devicesRes.devices);
-        if (devicesRes.devices.length > 0) {
-          setSelectedDeviceId(devicesRes.devices[0].id);
-          setTradeInNewDeviceId(devicesRes.devices[0].id);
-        }
-      }
+      await Promise.all([loadOrdersPage(ordersPage), loadDropdownOptions()]);
     } catch (err: any) {
-      console.warn('API error in SalesPage:', err);
+      setLoadError(err?.message || 'Không thể tải dữ liệu đơn hàng. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadDropdownOptions().catch(() => { });
   }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    setLoadError(null);
+    loadOrdersPage(ordersPage)
+      .catch((err: any) => setLoadError(err?.message || 'Không thể tải dữ liệu đơn hàng. Vui lòng thử lại.'))
+      .finally(() => setLoading(false));
+  }, [ordersPage]);
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,7 +251,7 @@ export const SalesPage: React.FC = () => {
     setSubmitting(true);
     try {
       const res = await salesApi.returnOrder(returningOrder.id, {
-        reason: returnReason,
+        reason: returnReason.trim() || 'Khách hàng đổi trả máy',
         payment_method: returnPaymentMethod,
       });
 
@@ -239,6 +281,22 @@ export const SalesPage: React.FC = () => {
         <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-bold flex items-center shadow-xs">
           <AlertCircle className="w-4 h-4 mr-2 text-red-600" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center">
+            <AlertCircle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -284,7 +342,7 @@ export const SalesPage: React.FC = () => {
             <DollarSign className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {formatVND(orders.reduce((sum, o) => sum + (o.status !== 'CANCELLED' ? Number(o.total_amount || 0) : 0), 0))}
+            {formatVND(salesSummary.recognizedRevenue)}
           </div>
           <p className="text-[11px] text-emerald-600 font-semibold mt-1">Lãi gộp ước tính ~20%</p>
         </div>
@@ -295,7 +353,7 @@ export const SalesPage: React.FC = () => {
             <ShoppingCart className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {orders.length} đơn hàng
+            {salesSummary.totalOrders || ordersMeta.total} đơn hàng
           </div>
           <p className="text-[11px] text-slate-400 font-medium mt-1">Cập nhật thời gian thực</p>
         </div>
@@ -306,7 +364,7 @@ export const SalesPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-indigo-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {orders.filter((o) => ['DELIVERED', 'PAID'].includes(o.status)).length} đơn
+            {salesSummary.deliveredCount} đơn
           </div>
           <p className="text-[11px] text-indigo-600 font-semibold mt-1">Đã kích hoạt bảo hành</p>
         </div>
@@ -317,7 +375,7 @@ export const SalesPage: React.FC = () => {
             <ShieldCheck className="w-4 h-4 text-purple-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {formatVND(orders.reduce((sum, o) => sum + Number(o.remaining_debt || 0), 0))}
+            {formatVND(salesSummary.totalReceivables)}
           </div>
           <p className="text-[11px] text-slate-400 font-medium mt-1">Không phát sinh nợ đọng</p>
         </div>
@@ -350,7 +408,7 @@ export const SalesPage: React.FC = () => {
               ) : orders.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-8 text-center text-xs text-slate-500 font-medium">
-                    Chưa có đơn hàng nào trong hệ thống.
+                    Chưa có dữ liệu đơn hàng nào trong hệ thống.
                   </td>
                 </tr>
               ) : (
@@ -359,8 +417,19 @@ export const SalesPage: React.FC = () => {
                     <td className="py-3 px-4 font-mono font-bold text-emerald-700">{ord.order_code}</td>
                     <td className="py-3 px-4 text-xs text-slate-600">{ord.order_date}</td>
                     <td className="py-3 px-4 font-semibold text-slate-800">
-                      {ord.customer_name || 'Khách vãng lai'}
-                      {ord.customer_phone && <span className="block text-[11px] font-normal text-slate-400">{ord.customer_phone}</span>}
+                      <div className="flex items-center gap-2.5">
+                        {ord.lines?.[0]?.device_model && (
+                          <AppleModelThumb model={ord.lines[0].device_model} size="sm" />
+                        )}
+                        <div>
+                          <div>{ord.customer_name || 'Khách vãng lai'}</div>
+                          <span className="block text-[11px] font-normal text-slate-400">
+                            {ord.lines?.[0]?.device_model
+                              ? `${ord.lines[0].device_model}${ord.customer_phone ? ` • ${ord.customer_phone}` : ''}`
+                              : ord.customer_phone || ''}
+                          </span>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
@@ -460,15 +529,17 @@ export const SalesPage: React.FC = () => {
           </table>
         </div>
 
-        {/* Table Footer */}
-        <div className="p-3.5 px-5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-          <span className="font-medium">
-            Hiển thị {orders.length} đơn bán hàng • Bàn giao xuất kho nguyên tử • Bảo hành theo SĐT
-          </span>
-          <span className="font-semibold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">
-            Trang 1 / 1
-          </span>
-        </div>
+        <PaginationBar
+          page={ordersMeta.page}
+          totalPages={ordersMeta.totalPages}
+          total={ordersMeta.total}
+          pageSize={10}
+          currentCount={orders.length}
+          noteVi="Bàn giao xuất kho nguyên tử • Bảo hành theo SĐT"
+          noteEn="Atomic handover & stock-out • Phone-based warranty"
+          noteZh="交機同步扣庫存 • 依電話啟用保固"
+          onPageChange={setOrdersPage}
+        />
       </div>
 
       {/* Modal: Tạo Đơn Bán / Nhận Cọc */}
@@ -510,7 +581,7 @@ export const SalesPage: React.FC = () => {
                 >
                   {availableDevices.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.device_code} - {d.brand} {d.model_name} (IMEI: {d.imei1 || 'Chưa gán'}) - {d.physical_grade}
+                      {d.device_code} - {d.brand} {d.model_name} (IMEI: {d.imei1 || 'Chưa gán'}) - {d.notes || d.appearance_grade || d.physical_grade || '99%'}
                     </option>
                   ))}
                 </select>
@@ -590,7 +661,7 @@ export const SalesPage: React.FC = () => {
                       checked={paymentMethod === 'BANK_TRANSFER'}
                       onChange={() => setPaymentMethod('BANK_TRANSFER')}
                     />
-                    <span>Chuyển khoản VCB</span>
+                    <span>Chuyển khoản ngân hàng</span>
                   </label>
                 </div>
               </div>
@@ -684,14 +755,14 @@ export const SalesPage: React.FC = () => {
                     type="text"
                     value={tradeInOldBrand}
                     onChange={(e) => setTradeInOldBrand(e.target.value)}
-                    placeholder="Hãng máy cũ (Apple...)"
+                    placeholder="Hãng máy cũ"
                     className="px-2 py-1 border border-indigo-200 rounded-lg bg-white"
                   />
                   <input
                     type="text"
                     value={tradeInOldModel}
                     onChange={(e) => setTradeInOldModel(e.target.value)}
-                    placeholder="Tên máy cũ (iPhone 11...)"
+                    placeholder="Tên dòng máy cũ"
                     className="px-2 py-1 border border-indigo-200 rounded-lg bg-white"
                   />
                 </div>
@@ -731,7 +802,7 @@ export const SalesPage: React.FC = () => {
                     className="px-2 py-1 border border-indigo-200 rounded-lg bg-white text-xs"
                   >
                     <option value="CASH">Tiền mặt tại két</option>
-                    <option value="BANK_TRANSFER">Chuyển khoản VCB</option>
+                    <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
                   </select>
                 </div>
               </div>
@@ -819,7 +890,7 @@ export const SalesPage: React.FC = () => {
                       checked={deliverPaymentMethod === 'BANK_TRANSFER'}
                       onChange={() => setDeliverPaymentMethod('BANK_TRANSFER')}
                     />
-                    <span>Chuyển khoản VCB</span>
+                    <span>Chuyển khoản ngân hàng</span>
                   </label>
                 </div>
               </div>
@@ -882,7 +953,7 @@ export const SalesPage: React.FC = () => {
                   value={returnReason}
                   onChange={(e) => setReturnReason(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-rose-600 bg-white"
-                  placeholder="Ví dụ: Khách đổi ý trong hạn quy định"
+                  placeholder="Nhập lý do trả hàng..."
                 />
               </div>
 

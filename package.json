@@ -16,7 +16,17 @@
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
     "verify-restore": "tsx scripts/verify_restore.ts",
-    "drill": "tsx scripts/drill_setup.ts"
+    "drill": "tsx scripts/drill_setup.ts",
+    "d1:migrate:local": "wrangler d1 migrations apply tkc-tech-staging-db --local",
+    "d1:migrate:remote": "wrangler d1 migrations apply tkc-tech-staging-db --remote",
+    "d1:init-admins:local": "tsx scripts/d1_init_admins.ts --local",
+    "d1:init-admins:remote": "tsx scripts/d1_init_admins.ts --remote",
+    "d1:clean-test:local": "tsx scripts/d1_clean_test_data.ts --local",
+    "d1:clean-test:remote": "tsx scripts/d1_clean_test_data.ts --remote",
+    "d1:dev": "npm run build && wrangler dev --local --port 8788",
+    "d1:dry-run": "npm run build && wrangler deploy --dry-run",
+    "d1:deploy": "npm run build && wrangler deploy",
+    "d1:verify-restore": "tsx scripts/d1_restore_verify.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.8",
@@ -29,6 +39,7 @@
     "tsx": "^4.19.2"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
     "@tailwindcss/vite": "^4.0.9",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",
@@ -37,6 +48,7 @@
     "tailwindcss": "^4.0.9",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "wrangler": "^4.168.0"
   }
 }

@@ -31,9 +31,12 @@ export function splitSqlStatements(sql: string): string[] {
 export function verifySchemaColumns(db: D1DatabaseLocal): { valid: boolean; missing: string[]; details: Record<string, string[]> } {
   const raw = db.getRawDb();
   const checks: Record<string, string[]> = {
-    store_settings: ['bank_name', 'bank_account_no', 'bank_account_name', 'vat_policy_notes'],
+    admin_users: ['credential_version'],
+    admin_sessions: ['credential_version'],
+    store_settings: ['bank_name', 'bank_account_no', 'bank_account_name', 'vat_policy_notes', 'public_lookup_quarantined'],
     repair_tickets: ['contact_phone', 'contact_name'],
     repair_parts_used: ['returned_qty'],
+    warranty_entitlements: ['customer_id', 'source_entitlement_id'],
     warranty_claims: ['contact_phone', 'tracking_code_hash'],
     cash_transactions: ['direction'],
   };

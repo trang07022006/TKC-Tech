@@ -31,7 +31,7 @@ export async function runSeed(db: D1DatabaseLocal) {
 
   // 3. Initial Cash Accounts & Balanced Opening Capital Transactions
   db.getRawDb().exec(`
-    INSERT OR IGNORE INTO cash_accounts (id, account_code, account_name, account_type, current_balance)
+    INSERT OR REPLACE INTO cash_accounts (id, account_code, account_name, account_type, current_balance)
     VALUES 
       (1, 'QUY_TIEN_MAT', 'Quỹ tiền mặt tại quầy', 'CASH', 25000000),
       (2, 'NH_VIETCOMBANK', 'Tài khoản Vietcombank', 'BANK', 85000000);
@@ -171,11 +171,21 @@ export async function runSeed(db: D1DatabaseLocal) {
       grade = 'FAULTY';
     }
 
+    const appleModels = [
+      'iPhone 13 Pro', 'iPhone 12', 'iPhone 18 Pro Max', 'iPhone 17 Pro', 'iPhone Air',
+      'iPhone 16 Pro', 'iPhone 13', 'iPhone 14 Pro', 'iPhone Duo', 'iPhone 18 Pro Max',
+      'iPhone 18 Pro', 'iPhone 17 Pro Max', 'iPhone 17 Pro', 'iPhone Air', 'iPhone 17',
+      'iPhone 14 Pro', 'iPhone Duo', 'iPhone 18 Pro Max', 'iPhone 18 Pro', 'iPhone 17 Pro Max',
+      'iPhone 17 Pro', 'iPhone Air', 'iPhone 17', 'iPhone 17e', 'iPhone 16 Pro Max',
+      'iPhone 16 Pro', 'iPhone 16', 'iPhone 16e', 'iPhone 15 Pro Max', 'iPhone 14 Pro Max',
+    ];
+    const realModelName = appleModels[(i - 1) % appleModels.length];
+
     db.getRawDb().prepare(`
       INSERT OR IGNORE INTO devices (
         id, device_code, brand, model_name, imei1, imei2, appearance_grade, ownership, current_location, status, unit_cost
       ) VALUES (?, ?, 'Apple', ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(i, code, `iPhone Model Seed ${i}`, imei1, imei2, grade, ownership, location, status, cost);
+    `).run(i, code, realModelName, imei1, imei2, grade, ownership, location, status, cost);
   }
   console.log('✓ Seeded 30 Phone Devices (dual IMEI, no IMEI, custody, sold, faulty)');
 
@@ -319,17 +329,36 @@ const isDirectRun =
 
 if (isDirectRun) {
   let dbArg: string | undefined;
+  let confirmDemo = process.env.TKC_DEMO_MODE === 'true';
 
   for (let i = 2; i < process.argv.length; i++) {
-    if (process.argv[i] === '--db' && process.argv[i + 1]) {
-      dbArg = process.argv[i + 1];
-      i++;
-    } else if (process.argv[i].startsWith('--db=')) {
-      dbArg = process.argv[i].slice(5);
+    const arg = process.argv[i];
+    if (arg === '--db' && process.argv[i + 1]) {
+      dbArg = process.argv[++i];
+    } else if (arg.startsWith('--db=')) {
+      dbArg = arg.slice(5);
+    } else if (arg === '--demo') {
+      confirmDemo = true;
     }
   }
 
-  const dbPath = process.env.DB_PATH || dbArg || path.resolve(process.cwd(), 'data/tkc_tech_dev.db');
+  if (!confirmDemo) {
+    console.error(
+      '✗ CHẶN AN TOÀN: Lệnh nạp dữ liệu mẫu yêu cầu xác nhận rõ chế độ demo (`npm.cmd run seed -- --demo`) ' +
+        'và chỉ ghi vào database demo riêng (mặc định: data/tkc_tech_demo.db).'
+    );
+    process.exit(1);
+  }
+
+  const dbPath = path.resolve(dbArg || process.env.DB_PATH || path.resolve(process.cwd(), 'data/tkc_tech_demo.db'));
+  const baseName = path.basename(dbPath).toLowerCase();
+  if (!baseName.includes('demo') && !baseName.includes('test') && !baseName.includes('drill')) {
+    console.error(
+      `✗ LỖI BẢO VỆ: Từ chối nạp dữ liệu mẫu vào '${dbPath}'. Tên tệp database đích bắt buộc phải chứa 'demo' (ví dụ: data/tkc_tech_demo.db).`
+    );
+    process.exit(1);
+  }
+
   const dir = path.dirname(dbPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
@@ -338,7 +367,7 @@ if (isDirectRun) {
     runMigrations(db);
     await runSeed(db);
     const adminCount = db.prepare('SELECT count(*) as count FROM admin_users').first<{ count: number }>()?.count || 0;
-    console.log(`✓ Seed finished. Database: ${dbPath} (Admin users: ${adminCount})`);
+    console.log(`✓ Seed finished. Demo Database: ${dbPath} (Admin users: ${adminCount})`);
   } catch (err: any) {
     console.error('✗ Seed error:', err);
     process.exitCode = 1;

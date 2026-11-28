@@ -13,25 +13,68 @@ export interface AdminInitPasswords {
   admin3?: string;
 }
 
+export interface AdminInitOptions {
+  requireExplicitPasswords?: boolean;
+}
+
 export async function initializeProductionAdmins(
   db: D1DatabaseLocal,
-  passwords: AdminInitPasswords = {}
+  passwords: AdminInitPasswords = {},
+  options: AdminInitOptions = {}
 ): Promise<Array<{ username: string; status: 'CREATED' | 'PRESERVED' }>> {
   const admins = [
-    { username: 'admin1', fullName: 'Quản trị viên 1', defaultPass: passwords.admin1 },
-    { username: 'admin2', fullName: 'Quản trị viên 2', defaultPass: passwords.admin2 },
-    { username: 'admin3', fullName: 'Quản trị viên 3', defaultPass: passwords.admin3 },
+    { username: 'admin1', envVar: 'ADMIN1_PASSWORD', fullName: 'Quản trị viên 1', defaultPass: passwords.admin1 },
+    { username: 'admin2', envVar: 'ADMIN2_PASSWORD', fullName: 'Quản trị viên 2', defaultPass: passwords.admin2 },
+    { username: 'admin3', envVar: 'ADMIN3_PASSWORD', fullName: 'Quản trị viên 3', defaultPass: passwords.admin3 },
   ];
 
-  const results: Array<{ username: string; status: 'CREATED' | 'PRESERVED' }> = [];
-
+  const existingSet = new Set<string>();
   for (const a of admins) {
     const existing = db
       .prepare('SELECT id, username FROM admin_users WHERE username = ?')
       .bind(a.username)
       .first<{ id: number; username: string }>();
-
     if (existing) {
+      existingSet.add(a.username);
+    }
+  }
+
+  // Pre-flight validation BEFORE creating any account when explicit owner secrets are required
+  const missingAccounts = admins.filter((a) => !existingSet.has(a.username));
+  if (options.requireExplicitPasswords && missingAccounts.length > 0) {
+    const missingEnvList = missingAccounts
+      .filter((a) => !a.defaultPass || a.defaultPass.trim().length === 0)
+      .map((a) => `${a.username} (biến ${a.envVar})`);
+
+    if (missingEnvList.length > 0) {
+      throw new Error(
+        `THIẾU MẬT KHẨU QUẢN TRỊ MỚI: Chưa cung cấp mật khẩu riêng cho: ${missingEnvList.join(', ')}. ` +
+          `Hệ thống dừng trước khi tạo để chủ cửa hàng cung cấp mật khẩu qua biến môi trường hoặc nơi lưu bí mật.`
+      );
+    }
+
+    for (const a of missingAccounts) {
+      if ((a.defaultPass || '').length < 8) {
+        throw new Error(`Mật khẩu cho ${a.username} phải có tối thiểu 8 ký tự.`);
+      }
+    }
+
+    const usedPasses = new Set<string>();
+    for (const a of missingAccounts) {
+      const p = a.defaultPass!;
+      if (usedPasses.has(p)) {
+        throw new Error(
+          `TRÙNG MẬT KHẨU: Mỗi tài khoản quản trị mới (admin1, admin2, admin3) phải dùng mật khẩu riêng biệt, không trùng nhau.`
+        );
+      }
+      usedPasses.add(p);
+    }
+  }
+
+  const results: Array<{ username: string; status: 'CREATED' | 'PRESERVED' }> = [];
+
+  for (const a of admins) {
+    if (existingSet.has(a.username)) {
       results.push({ username: a.username, status: 'PRESERVED' });
       continue;
     }
@@ -89,11 +132,15 @@ if (isDirectRun) {
   (async () => {
     try {
       runMigrations(db);
-      const res = await initializeProductionAdmins(db, {
-        admin1: pass1,
-        admin2: pass2,
-        admin3: pass3,
-      });
+      const res = await initializeProductionAdmins(
+        db,
+        {
+          admin1: pass1,
+          admin2: pass2,
+          admin3: pass3,
+        },
+        { requireExplicitPasswords: true }
+      );
 
       console.log(`\n=== KHỞI TẠO TÀI KHOẢN QUẢN TRỊ VIÊN (Database: ${dbPath}) ===`);
       for (const item of res) {

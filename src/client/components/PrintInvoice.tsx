@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { formatVND } from '../../domain/money';
+import { publicApi } from '../api';
 
 interface PrintInvoiceProps {
   order: {
@@ -26,17 +27,32 @@ interface PrintInvoiceProps {
 
 export const PrintInvoice: React.FC<PrintInvoiceProps> = ({ order, onClose }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [storeBrand, setStoreBrand] = useState({
+    name: 'TKC Tech',
+    tagline: 'Điện thoại • Sửa chữa • Bảo hành',
+    phone: '',
+    address: '',
+  });
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
   const qrTargetUrl = order.tracking_token
-    ? `${origin}/track/${order.tracking_token}`
-    : `${origin}/track/warranty`;
+    ? `${origin}/bao-hanh/${order.tracking_token}`
+    : `${origin}/bao-hanh`;
 
   useEffect(() => {
     QRCode.toDataURL(qrTargetUrl, { width: 128, margin: 1, errorCorrectionLevel: 'M' })
       .then((url) => setQrDataUrl(url))
       .catch((err) => console.warn('QR Code generation error:', err));
   }, [qrTargetUrl]);
+
+  useEffect(() => {
+    publicApi
+      .getStoreInfo()
+      .then((res) => {
+        if (res?.store) setStoreBrand(res.store);
+      })
+      .catch(() => {});
+  }, []);
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 text-slate-900 border border-slate-200">
@@ -63,9 +79,13 @@ export const PrintInvoice: React.FC<PrintInvoiceProps> = ({ order, onClose }) =>
         <div className="printable-invoice p-2">
           {/* Header */}
           <div className="text-center pb-4 border-b-2 border-slate-900 mb-4">
-            <h2 className="text-2xl font-black tracking-tight text-slate-900 uppercase">TKC Tech</h2>
-            <p className="text-sm font-medium text-slate-600">Điện thoại • Sửa chữa • Bảo hành</p>
-            <p className="text-xs text-slate-500 mt-1">Hotline: 0900.000.000 | Website: tkctech.io.vn</p>
+            <h2 className="text-2xl font-black tracking-tight text-slate-900 uppercase">{storeBrand.name}</h2>
+            <p className="text-sm font-medium text-slate-600">{storeBrand.tagline}</p>
+            {(storeBrand.phone || storeBrand.address) && (
+              <p className="text-xs text-slate-500 mt-1">
+                {[storeBrand.phone ? `Hotline: ${storeBrand.phone}` : '', storeBrand.address].filter(Boolean).join(' | ')}
+              </p>
+            )}
             <h3 className="text-lg font-bold uppercase mt-3 tracking-wide">HÓA ĐƠN BÁN HÀNG & BẢO HÀNH</h3>
             <p className="text-xs text-slate-500">Mã đơn: <span className="font-bold text-slate-800">{order.order_code}</span> | Ngày: {order.order_date}</p>
           </div>

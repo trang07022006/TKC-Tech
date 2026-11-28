@@ -14,9 +14,18 @@ import {
   Search,
 } from 'lucide-react';
 import { partnersApi } from '../api';
+import { PaginationBar } from '../components/PaginationBar';
 
 export const PartnersPage: React.FC = () => {
   const [partners, setPartners] = useState<any[]>([]);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [summary, setSummary] = useState({
+    totalPartners: 0,
+    customers: 0,
+    suppliers: 0,
+    contractors: 0,
+  });
   const [loading, setLoading] = useState(false);
   const [filterRole, setFilterRole] = useState<'ALL' | 'CUSTOMER' | 'SUPPLIER' | 'CONTRACTOR'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -33,24 +42,46 @@ export const PartnersPage: React.FC = () => {
 
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (targetPage = page) => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await partnersApi.getPartners();
+      const res = await partnersApi.getPartners({
+        page: targetPage,
+        limit: 10,
+        is_customer: filterRole === 'CUSTOMER' ? 1 : undefined,
+        is_supplier: filterRole === 'SUPPLIER' ? 1 : undefined,
+        is_contractor: filterRole === 'CONTRACTOR' ? 1 : undefined,
+        search: searchQuery.trim() || undefined,
+      });
       if (res.partners) {
         setPartners(res.partners);
+        setMeta({
+          page: res.page || targetPage,
+          totalPages: res.totalPages || 1,
+          total: res.total ?? res.partners.length,
+        });
+        if (res.summary) {
+          setSummary({
+            totalPartners: res.summary.totalPartners ?? res.total ?? 0,
+            customers: res.summary.customers ?? 0,
+            suppliers: res.summary.suppliers ?? 0,
+            contractors: res.summary.contractors ?? 0,
+          });
+        }
       }
     } catch (err: any) {
-      console.warn('API partners fetch error:', err);
+      setLoadError(err?.message || 'Không thể tải danh sách đối tác. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    void loadData(page);
+  }, [page, filterRole, searchQuery]);
 
   const handleCreatePartner = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,19 +110,7 @@ export const PartnersPage: React.FC = () => {
     }
   };
 
-  const filtered = partners.filter((p) => {
-    if (filterRole === 'CUSTOMER' && p.is_customer !== 1) return false;
-    if (filterRole === 'SUPPLIER' && p.is_supplier !== 1) return false;
-    if (filterRole === 'CONTRACTOR' && p.is_contractor !== 1) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchName = (p.name || '').toLowerCase().includes(q);
-      const matchPhone = (p.phone || '').includes(q);
-      const matchCode = (p.partner_code || '').toLowerCase().includes(q);
-      return matchName || matchPhone || matchCode;
-    }
-    return true;
-  });
+  const filtered = partners;
 
   return (
     <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
@@ -107,6 +126,22 @@ export const PartnersPage: React.FC = () => {
         <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-bold flex items-center shadow-xs">
           <AlertCircle className="w-4 h-4 mr-2 text-red-600" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center">
+            <AlertCircle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData(page)}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -141,7 +176,7 @@ export const PartnersPage: React.FC = () => {
             <Users className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {partners.length} đối tác
+            {summary.totalPartners || meta.total} đối tác
           </div>
           <p className="text-[11px] text-slate-400 font-medium mt-1">Cơ sở dữ liệu đối tác</p>
         </div>
@@ -152,7 +187,7 @@ export const PartnersPage: React.FC = () => {
             <UserCheck className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {partners.filter((p) => p.is_customer === 1).length} khách
+            {summary.customers} khách
           </div>
           <p className="text-[11px] text-emerald-600 font-semibold mt-1">Tra cứu theo SĐT</p>
         </div>
@@ -163,7 +198,7 @@ export const PartnersPage: React.FC = () => {
             <Building2 className="w-4 h-4 text-indigo-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {partners.filter((p) => p.is_supplier === 1).length} đơn vị
+            {summary.suppliers} đơn vị
           </div>
           <p className="text-[11px] text-slate-400 font-medium mt-1">Đối tác nguồn hàng</p>
         </div>
@@ -174,7 +209,7 @@ export const PartnersPage: React.FC = () => {
             <Wrench className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {partners.filter((p) => p.is_contractor === 1).length} thợ
+            {summary.contractors} thợ
           </div>
           <p className="text-[11px] text-amber-600 font-semibold mt-1">Gia công ép kính, main</p>
         </div>
@@ -184,15 +219,21 @@ export const PartnersPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           <button
-            onClick={() => setFilterRole('ALL')}
+            onClick={() => {
+              setFilterRole('ALL');
+              setPage(1);
+            }}
             className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
               filterRole === 'ALL' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
             }`}
           >
-            Tất cả đối tác ({partners.length})
+            Tất cả đối tác ({summary.totalPartners || meta.total})
           </button>
           <button
-            onClick={() => setFilterRole('CUSTOMER')}
+            onClick={() => {
+              setFilterRole('CUSTOMER');
+              setPage(1);
+            }}
             className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
               filterRole === 'CUSTOMER' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
             }`}
@@ -200,7 +241,10 @@ export const PartnersPage: React.FC = () => {
             Khách hàng
           </button>
           <button
-            onClick={() => setFilterRole('SUPPLIER')}
+            onClick={() => {
+              setFilterRole('SUPPLIER');
+              setPage(1);
+            }}
             className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
               filterRole === 'SUPPLIER' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
             }`}
@@ -208,7 +252,10 @@ export const PartnersPage: React.FC = () => {
             Nhà cung cấp
           </button>
           <button
-            onClick={() => setFilterRole('CONTRACTOR')}
+            onClick={() => {
+              setFilterRole('CONTRACTOR');
+              setPage(1);
+            }}
             className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
               filterRole === 'CONTRACTOR' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50'
             }`}
@@ -222,7 +269,10 @@ export const PartnersPage: React.FC = () => {
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
             placeholder="Tìm theo tên, SĐT, mã KH..."
             className="w-full pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-200/80 rounded-full outline-none focus:ring-1 focus:ring-blue-500 shadow-2xs"
           />
@@ -238,7 +288,7 @@ export const PartnersPage: React.FC = () => {
             </div>
           ) : filtered.length === 0 ? (
             <div className="col-span-full py-16 text-center text-xs text-slate-400 font-medium">
-              Không có đối tác nào phù hợp bộ lọc tìm kiếm.
+              Chưa có dữ liệu đối tác nào trong hệ thống.
             </div>
           ) : (
             filtered.map((p) => (
@@ -296,14 +346,18 @@ export const PartnersPage: React.FC = () => {
         </div>
 
         {/* Footer Summary */}
-        <div className="p-3.5 px-5 bg-white rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between text-xs text-slate-500">
-          <span className="font-medium">
-            Hiển thị {filtered.length} / {partners.length} đối tác • Dữ liệu mã hóa và bảo vệ PII theo TH31
-          </span>
-          <span className="font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full shadow-2xs">
-            Trang 1 / 1
-          </span>
-        </div>
+        <PaginationBar
+          page={meta.page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          pageSize={10}
+          currentCount={filtered.length}
+          noteVi="Dữ liệu mã hóa và bảo vệ PII theo TH31"
+          noteEn="PII-protected partner directory (TH31)"
+          noteZh="依 TH31 個資去識別化保護規範納管"
+          className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs"
+          onPageChange={setPage}
+        />
       </div>
 
       {/* Modal: Thêm Đối Tác Mới */}

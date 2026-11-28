@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { PasswordRecoveryForm } from '../components/PasswordRecoveryForm';
+import { ThemeLangSwitcher } from '../components/ThemeLangSwitcher';
+import { usePreferences } from '../i18n/preferences';
 import {
   User,
   AlertCircle,
   Eye,
   EyeOff,
-  QrCode,
-  Box,
-  CheckCircle2,
 } from 'lucide-react';
 
 interface LoginPageProps {
@@ -14,321 +14,247 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
-  const [activeTab, setActiveTab] = useState<'credentials' | 'qr'>('credentials');
-  const [username, setUsername] = useState('admin1');
-  const [password, setPassword] = useState('TkcTech@Admin1_2026');
+  const { tr } = usePreferences();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
+  const forgotButton = useRef<HTMLButtonElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const messages: Record<string, string> = {
+    invalid: tr('Tên đăng nhập hoặc mật khẩu chưa đúng.', 'Incorrect username or password.', '帳號或密碼不正確。'),
+    limit: tr('Bạn đã thử nhiều lần. Vui lòng thử lại sau 15 phút.', 'Too many attempts. Try again in 15 minutes.', '嘗試次數過多，請在 15 分鐘後再試。'),
+    unavailable: tr('Chưa thể kết nối dịch vụ đăng nhập. Vui lòng thử lại.', 'Sign-in is unavailable. Please try again.', '暫時無法登入，請稍後再試。'),
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
 
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username: username.trim(), password }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Đăng nhập không thành công');
+        if (res.status === 429 || String(data.error).startsWith('RATE_LIMITED')) setError('limit');
+        else if ([400, 401, 403].includes(res.status)) setError('invalid');
+        else setError('unavailable');
+        return;
       }
 
-      onLoginSuccess(data.user, data.token);
-    } catch (err: any) {
-      setError(err.message);
+      onLoginSuccess(data.user, data.csrfToken || '');
+    } catch {
+      setError('unavailable');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleQuickFill = (u: string, p: string) => {
-    setUsername(u);
-    setPassword(p);
-  };
-
   return (
-    <div className="min-h-screen w-full flex flex-col lg:flex-row font-sans antialiased bg-[#f5f5f7]">
-      {/* Left Column: Pure White Canvas with 3D Crystal Artwork (Image 6 exact layout) */}
-      <div className="w-full lg:w-1/2 bg-white min-h-[500px] lg:min-h-screen p-8 md:p-14 lg:p-20 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-100 select-none">
-        {/* Brand Header */}
-        <div className="flex items-center space-x-3">
-          <div className="w-9 h-9 rounded-xl bg-slate-950 text-white flex items-center justify-center shadow-md">
-            <Box className="w-5 h-5 stroke-[2.5]" />
+    <div className="min-h-screen w-full flex flex-col lg:flex-row font-sans antialiased tkc-bg-obsidian relative overflow-hidden">
+      <div className="fixed top-4 right-4 z-30">
+        <ThemeLangSwitcher />
+      </div>
+
+      {/* Left Column: Full-Bleed Titanium Showcase Text & Customer Quick Portals */}
+      <div
+        className="w-full lg:w-1/2 min-h-[300px] lg:min-h-screen flex flex-col justify-between relative z-10"
+        style={{ color: '#f8fafc' }}
+      >
+        {/* Top Brand Mark */}
+        <div className="p-6 sm:p-10 lg:px-12 lg:pt-10 flex items-center space-x-3 relative z-10">
+          <img
+            src="/favicon.svg?v=2"
+            alt="TKC Tech"
+            className="w-10 h-10 rounded-xl shadow-md ring-1 ring-white/15"
+          />
+          <div>
+            <span className="text-lg font-bold tracking-tight block leading-none" style={{ color: '#ffffff' }}>
+              TKC Tech
+            </span>
+            <span className="text-[11px] tracking-wide" style={{ color: 'rgba(226, 232, 240, 0.78)' }}>
+              {tr('iPhone • Sửa chữa • Bảo hành', 'iPhone • Repair • Warranty', 'iPhone • 維修 • 保固')}
+            </span>
           </div>
-          <span className="text-xl font-bold text-slate-900 tracking-tight">TKC tech</span>
         </div>
 
-        {/* Centerpiece: Refractive 3D Glass Rings Artwork */}
-        <div className="relative my-8 lg:my-auto flex items-center justify-center py-6">
-          {/* Ambient Glass Glow */}
-          <div className="absolute w-80 h-80 rounded-full bg-gradient-to-tr from-blue-100/50 via-indigo-50/40 to-slate-100/60 blur-3xl -z-10 animate-pulse"></div>
+        {/* Spacer preserving unobstructed center for the full-bleed Titanium background */}
+        <div className="min-h-[140px] sm:min-h-[200px] flex-1" aria-hidden="true" />
 
-          {/* SVG 3D Crystal Glass Rings */}
-          <svg
-            className="w-72 h-72 md:w-96 md:h-96 drop-shadow-[0_24px_45px_rgba(0,0,0,0.07)] transition-transform duration-700 hover:scale-105"
-            viewBox="0 0 360 360"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <defs>
-              <linearGradient id="crystalEdge1" x1="60" y1="60" x2="300" y2="300" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#ffffff" stopOpacity="0.95" />
-                <stop offset="0.25" stopColor="#cbd5e1" stopOpacity="0.6" />
-                <stop offset="0.5" stopColor="#94a3b8" stopOpacity="0.3" />
-                <stop offset="0.75" stopColor="#e2e8f0" stopOpacity="0.7" />
-                <stop offset="1" stopColor="#ffffff" stopOpacity="0.9" />
-              </linearGradient>
-
-              <linearGradient id="crystalBody1" x1="40" y1="80" x2="320" y2="280" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#ffffff" stopOpacity="0.7" />
-                <stop offset="0.35" stopColor="#e2e8f0" stopOpacity="0.35" />
-                <stop offset="0.7" stopColor="#cbd5e1" stopOpacity="0.15" />
-                <stop offset="1" stopColor="#ffffff" stopOpacity="0.6" />
-              </linearGradient>
-
-              <linearGradient id="crystalEdge2" x1="300" y1="80" x2="60" y2="300" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#ffffff" stopOpacity="0.95" />
-                <stop offset="0.3" stopColor="#94a3b8" stopOpacity="0.5" />
-                <stop offset="0.7" stopColor="#cbd5e1" stopOpacity="0.6" />
-                <stop offset="1" stopColor="#ffffff" stopOpacity="0.85" />
-              </linearGradient>
-
-              <filter id="glassRefraction" x="-20" y="-20" width="400" height="400" filterUnits="userSpaceOnUse">
-                <feGaussianBlur stdDeviation="1.8" />
-              </filter>
-            </defs>
-
-            {/* Subtle Cast Shadow */}
-            <ellipse cx="180" cy="305" rx="100" ry="18" fill="rgba(0,0,0,0.04)" filter="url(#glassRefraction)" />
-
-            {/* Ring 1 (Tilted Oval Left) */}
-            <ellipse
-              cx="180"
-              cy="180"
-              rx="125"
-              ry="62"
-              transform="rotate(-28 180 180)"
-              stroke="url(#crystalEdge1)"
-              strokeWidth="3"
-              fill="none"
-            />
-            <ellipse
-              cx="180"
-              cy="180"
-              rx="120"
-              ry="57"
-              transform="rotate(-28 180 180)"
-              stroke="url(#crystalBody1)"
-              strokeWidth="16"
-              fill="none"
-              opacity="0.85"
-              filter="url(#glassRefraction)"
-            />
-
-            {/* Ring 2 (Intersecting Ring Right) */}
-            <ellipse
-              cx="175"
-              cy="180"
-              rx="120"
-              ry="58"
-              transform="rotate(32 175 180)"
-              stroke="url(#crystalEdge2)"
-              strokeWidth="3"
-              fill="none"
-            />
-            <ellipse
-              cx="175"
-              cy="180"
-              rx="115"
-              ry="53"
-              transform="rotate(32 175 180)"
-              stroke="url(#crystalBody1)"
-              strokeWidth="14"
-              fill="none"
-              opacity="0.9"
-              filter="url(#glassRefraction)"
-            />
-
-            {/* Inner Ring (Focus core) */}
-            <circle cx="180" cy="180" r="48" stroke="url(#crystalEdge1)" strokeWidth="2" fill="none" opacity="0.5" />
-            <circle cx="180" cy="180" r="44" stroke="#ffffff" strokeWidth="6" fill="none" opacity="0.6" filter="url(#glassRefraction)" />
-          </svg>
-        </div>
-
-        {/* Headline & Subtitle (Apple Store typography) */}
-        <div className="space-y-2 max-w-lg">
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-slate-900 leading-tight">
-            TKC Tech Quản Trị
-          </h1>
-          <p className="text-sm sm:text-base text-slate-500 font-normal leading-relaxed">
-            Hệ thống quản lý bán điện thoại, dịch vụ sửa chữa và bảo hành chuyên nghiệp.
-          </p>
+        {/* Bottom Description & Customer Quick Portals */}
+        <div
+          className="p-6 sm:p-10 lg:px-12 lg:pb-10 space-y-3 relative z-10"
+          style={{
+            background: 'linear-gradient(to top, rgba(10,11,13,0.88) 0%, rgba(10,11,13,0.45) 70%, transparent 100%)',
+          }}
+        >
+          <div className="max-w-lg space-y-3">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-tight" style={{ color: '#ffffff' }}>
+              {tr('Hệ thống Quản trị TKC Tech', 'TKC Tech Operations Portal', 'TKC Tech 門市管理系統')}
+            </h1>
+            <p className="text-xs sm:text-sm font-normal leading-relaxed" style={{ color: 'rgba(226, 232, 240, 0.86)' }}>
+              {tr(
+                'Quản lý bán điện thoại, kho IMEI, dịch vụ sửa chữa và bảo hành điện tử minh bạch.',
+                'Unified management for mobile retail, IMEI inventory, repair service, and electronic warranty.',
+                '整合手機銷售、IMEI 庫存、維修服務與透明電子保固管理。'
+              )}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+              <a
+                href="/bao-hanh"
+                className="px-3.5 py-1.5 rounded-full font-medium transition hover:opacity-90 backdrop-blur-md"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.14)',
+                  color: '#f8fafc',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                }}
+              >
+                {tr('Tra cứu bảo hành', 'Warranty Lookup', '保固查詢')}
+              </a>
+              <a
+                href="/track/repair"
+                className="px-3.5 py-1.5 rounded-full font-medium transition hover:opacity-90 backdrop-blur-md"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.14)',
+                  color: '#f8fafc',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                }}
+              >
+                {tr('Theo dõi sửa chữa', 'Repair Tracking', '維修進度')}
+              </a>
+              <a
+                href="/chinh-sach"
+                className="px-3.5 py-1.5 rounded-full font-medium transition hover:opacity-90 backdrop-blur-md"
+                style={{
+                  background: 'rgba(0, 113, 227, 0.3)',
+                  color: '#bfdbfe',
+                  border: '1px solid rgba(96, 165, 250, 0.38)',
+                }}
+              >
+                {tr('Chính sách cửa hàng', 'Store Policy', '門市條款')}
+              </a>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Right Column: Soft Gray Canvas (#f5f5f7) Centering Floating Card */}
-      <div className="w-full lg:w-1/2 min-h-[600px] lg:min-h-screen bg-[#f5f5f7] flex items-center justify-center p-6 md:p-12">
-        <div className="bg-white rounded-[2rem] shadow-[0_12px_40px_rgba(0,0,0,0.06)] border border-black/[0.04] p-8 sm:p-10 max-w-[420px] w-full transition-all">
-          {/* Segment Toggle: Credentials | QR Login */}
-          <div className="p-1 bg-[#e8e8ed] rounded-full flex items-center mb-6 shadow-inner">
-            <button
-              type="button"
-              onClick={() => setActiveTab('credentials')}
-              className={`flex-1 py-2 text-xs font-semibold rounded-full transition-all duration-300 cursor-pointer ${
-                activeTab === 'credentials'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tài khoản
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('qr')}
-              className={`flex-1 py-2 text-xs font-semibold rounded-full transition-all duration-300 cursor-pointer ${
-                activeTab === 'qr'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Mã QR
-            </button>
+      {/* Right Column: Floating Frosted Sign-In Card directly over Full-Bleed Background */}
+      <div className="w-full lg:w-1/2 min-h-[480px] lg:min-h-screen flex items-center justify-center p-6 md:p-12 relative z-10">
+        <div className="bg-white/95 backdrop-blur-xl rounded-[2rem] shadow-[0_20px_60px_rgba(0,0,0,0.38)] border border-white/40 p-8 sm:p-10 max-w-[420px] w-full transition-all">
+          {recovering ? (
+            <PasswordRecoveryForm username={username} onUsernameChange={setUsername}
+              onBack={() => { setRecovering(false); requestAnimationFrame(() => forgotButton.current?.focus()); }}
+              onSuccess={() => {
+                setRecovering(false);
+                setResetDone(true);
+                requestAnimationFrame(() => passwordInput.current?.focus());
+              }} />
+          ) : <>
+          <div className="mb-6">
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              {tr('Đăng nhập quản trị', 'Admin Sign In', '管理員登入')}
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              {tr(
+                'Sử dụng tài khoản quản trị viên được cấp để truy cập hệ thống.',
+                'Sign in with your assigned administrator credentials.',
+                '請使用配發的管理員帳號登入系統。'
+              )}
+            </p>
           </div>
 
+          {resetDone && <p role="status" className="mb-4 text-sm text-emerald-700">{tr('Đã đặt lại mật khẩu. Bạn có thể đăng nhập bằng mật khẩu mới.', 'Password reset. Sign in with your new password.', '密碼已重設，請使用新密碼登入。')}</p>}
           {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200/80 rounded-2xl text-rose-700 text-xs font-medium flex items-start space-x-2 mb-4 animate-shake">
+            <div role="alert" className="p-3 bg-rose-50 border border-rose-200/80 rounded-2xl text-rose-700 text-sm font-medium flex items-start space-x-2 mb-4">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-              <span>{error}</span>
+              <span>{messages[error]}</span>
             </div>
           )}
 
-          {activeTab === 'credentials' ? (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Username / Email field */}
-              <div>
-                <div className="relative">
-                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => {
-                      setUsername(e.target.value);
-                      setError(null);
-                    }}
-                    placeholder="Tên tài khoản (admin1, admin2, admin3)"
-                    required
-                    className="w-full pl-10 pr-4 py-3 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200/90 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-2xs"
-                  />
-                </div>
-              </div>
-
-              {/* Password field with Forgot Password & Show/Hide Eye */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5 px-1">
-                  <span className="text-xs font-medium text-slate-700">Mật khẩu</span>
-                  <button
-                    type="button"
-                    onClick={() => alert('Vui lòng liên hệ quản trị viên để được đặt lại mật khẩu.')}
-                    className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
-                  >
-                    Quên mật khẩu?
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      setError(null);
-                    }}
-                    placeholder="••••••••"
-                    required
-                    className="w-full pl-4 pr-10 py-3 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200/90 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-2xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Sign In Primary Pill Button (Apple Store blue) */}
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-full shadow-md shadow-blue-500/15 cursor-pointer transition-all active:scale-[0.99] disabled:opacity-50 mt-2"
-              >
-                {loading ? 'Đang xác thực...' : 'Đăng nhập vào hệ thống'}
-              </button>
-
-              {/* Quick Fill Demo Helper Pills */}
-              <div className="flex items-center justify-center space-x-1.5 pt-1 text-[11px] text-slate-400">
-                <span>Chọn tài khoản:</span>
-                <button
-                  type="button"
-                  onClick={() => handleQuickFill('admin1', 'TkcTech@Admin1_2026')}
-                  className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer transition"
-                >
-                  admin1
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickFill('admin2', 'TkcTech@Admin2_2026')}
-                  className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer transition"
-                >
-                  admin2
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickFill('admin3', 'TkcTech@Admin3_2026')}
-                  className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer transition"
-                >
-                  admin3
-                </button>
-              </div>
-
-              {/* Bottom Quick Scan Card */}
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between p-2.5 rounded-xl bg-slate-50/70 border border-slate-200/60">
-                <div className="flex items-center space-x-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center p-0.5 shadow-2xs">
-                    <QrCode className="w-6 h-6 text-slate-800" />
-                  </div>
-                  <div className="text-[11px] text-slate-600">
-                    <span className="font-semibold text-slate-900">3 Quản trị viên</span> — Quyền ngang nhau, nhật ký minh bạch
-                  </div>
-                </div>
-              </div>
-            </form>
-          ) : (
-            /* QR Login Mode */
-            <div className="flex flex-col items-center justify-center py-4 space-y-4 text-center">
-              <div className="relative p-4 bg-white rounded-2xl border border-slate-200 shadow-md">
-                <div className="w-48 h-48 bg-slate-50 flex items-center justify-center rounded-xl overflow-hidden relative">
-                  <QrCode className="w-40 h-40 text-slate-900" />
-                  <div className="absolute top-0 left-0 right-0 h-0.5 bg-blue-500 shadow-[0_0_8px_#3b82f6] animate-bounce"></div>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs font-bold text-slate-800">Quét mã bằng ứng dụng di động</p>
-                <p className="text-[11px] text-slate-400 max-w-xs">
-                  Mở máy ảnh di động quét mã QR để xác thực và truy cập vào giao diện quản trị cửa hàng.
-                </p>
-              </div>
-              <div className="flex items-center space-x-2 text-[11px] text-emerald-600 font-semibold bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200/60">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Mã QR có hiệu lực trong 60 giây</span>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Username field */}
+            <div>
+              <label htmlFor="login-username" className="block mb-1.5 px-1 text-sm font-medium text-slate-700">{tr('Tên đăng nhập', 'Username', '帳號')}</label>
+              <div className="relative">
+                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  id="login-username"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    setError(null);
+                  }}
+                  placeholder={tr('Nhập tên tài khoản quản trị', 'Enter admin username', '輸入管理員帳號')}
+                  required
+                  className="w-full pl-10 pr-4 py-3 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200/90 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-2xs"
+                />
               </div>
             </div>
-          )}
+
+            {/* Password field */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5 px-1">
+                <label htmlFor="login-password" className="text-sm font-medium text-slate-700">{tr('Mật khẩu', 'Password', '密碼')}</label>
+                <button
+                  type="button"
+                  ref={forgotButton}
+                  disabled={loading}
+                  onClick={() => { setPassword(''); setShowPassword(false); setError(null); setResetDone(false); setRecovering(true); }}
+                  className="min-h-11 px-1 text-sm font-medium text-blue-700 underline underline-offset-2 cursor-pointer"
+                >
+                  {tr('Quên mật khẩu?', 'Forgot password?', '忘記密碼？')}
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  ref={passwordInput}
+                  id="login-password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setError(null);
+                  }}
+                  placeholder="••••••••"
+                  required
+                  className="w-full pl-4 pr-10 py-3 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200/90 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all shadow-2xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? tr('Ẩn mật khẩu', 'Hide password', '隱藏密碼') : tr('Hiện mật khẩu', 'Show password', '顯示密碼')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Sign In Primary Pill Button */}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-full shadow-md shadow-blue-500/15 cursor-pointer transition-all active:scale-[0.99] disabled:opacity-50 mt-2"
+            >
+              {loading
+                ? tr('Đang xác thực...', 'Signing in...', '驗證中...')
+                : tr('Đăng nhập vào hệ thống', 'Sign in to dashboard', '登入系統')}
+            </button>
+          </form>
+          </>}
         </div>
       </div>
     </div>

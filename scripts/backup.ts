@@ -4,7 +4,12 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { D1DatabaseLocal } from '../src/server/db/d1_adapter';
 import { BackupService } from '../src/server/services/backup_service';
-import { resolveDatabasePath, checkDatabaseStatus } from '../src/server/db/db_config';
+import {
+  resolveDatabasePath,
+  resolveBackupDir,
+  resolveTempSnapshotDir,
+  checkDatabaseStatus,
+} from '../src/server/db/db_config';
 import { encryptBackupData } from '../src/server/utils/backup_crypto';
 
 export interface ExportBackupOptions {
@@ -12,7 +17,7 @@ export interface ExportBackupOptions {
   unencrypted?: boolean;
 }
 
-export function exportBackupToFile(
+export async function exportBackupToFile(
   dbPath: string,
   outPath: string,
   options: ExportBackupOptions = {}
@@ -25,27 +30,62 @@ export function exportBackupToFile(
     );
   }
 
-  // 1. Create consistent point-in-time snapshot using SQLite VACUUM INTO
-  const tempDir = path.resolve(process.cwd(), 'data/temp');
-  if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
-  const tempSnapshotPath = path.resolve(tempDir, `snapshot_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`);
+  const allowPlaintext =
+    process.env.NODE_ENV !== 'production' &&
+    (Boolean(process.env.VITEST) || process.env.TKC_ALLOW_DEV_PLAINTEXT_BACKUP === 'true');
+
+  let keyToUse = '';
+  if (options.unencrypted) {
+    if (!allowPlaintext) {
+      throw new Error(
+        'LỖI BẢO MẬT SAO LƯU: Không cho phép xuất bản sao lưu không mã hóa (--unencrypted bị khóa). ' +
+          'Vui lòng cung cấp khóa mã hóa AES-256-GCM qua --key hoặc biến môi trường BACKUP_KEY.'
+      );
+    }
+  } else {
+    keyToUse = (
+      options.encryptionKey ||
+      process.env.BACKUP_KEY ||
+      process.env.BACKUP_ENCRYPTION_KEY ||
+      ''
+    ).trim();
+    if (keyToUse.length < 8) {
+      throw new Error(
+        'LỖI KHÓA MÃ HÓA: Bắt buộc cung cấp khóa mã hóa sao lưu tối thiểu 8 ký tự qua --key hoặc biến môi trường BACKUP_KEY (hệ thống không tự sinh hay in khóa ra nhật ký).'
+      );
+    }
+  }
+
+  // 1. Create consistent point-in-time snapshot using SQLite VACUUM INTO outside web root
+  const tempDir = resolveTempSnapshotDir();
+  const tempSnapshotPath = path.resolve(
+    tempDir,
+    `snapshot_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.db`
+  );
 
   const liveDb = new D1DatabaseLocal(dbPath);
   try {
     const raw = liveDb.getRawDb();
-    // Normalize path with forward slashes for SQLite string literal
-    const normalizedSnapshotPath = tempSnapshotPath.replace(/\\/g, '/');
+    const normalizedSnapshotPath = tempSnapshotPath.replace(/\\/g, '/').replace(/'/g, "''");
     raw.exec(`VACUUM INTO '${normalizedSnapshotPath}';`);
   } finally {
     liveDb.close();
   }
 
-  // 2. Read snapshot safely and extract full manifest
+  // 2. Read snapshot safely and extract full manifest (+ live tombstones if present)
   let manifest: any;
   const snapshotDb = new D1DatabaseLocal(tempSnapshotPath);
   try {
     const service = new BackupService(snapshotDb);
-    manifest = service.createBackup();
+    manifest = await service.createBackup();
+
+    const tombstoneSidecar = `${path.resolve(dbPath)}.tombstones.json`;
+    if (fs.existsSync(tombstoneSidecar)) {
+      const parsedTombstones = JSON.parse(fs.readFileSync(tombstoneSidecar, 'utf-8'));
+      if (Array.isArray(parsedTombstones)) {
+        manifest.privacyTombstones = parsedTombstones;
+      }
+    }
   } finally {
     snapshotDb.close();
     try {
@@ -56,24 +96,17 @@ export function exportBackupToFile(
   }
 
   const outDir = path.dirname(outPath);
-  if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+  if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
 
   const rawJson = JSON.stringify(manifest, null, 2);
   let isEncrypted = false;
-  let keyUsed: string | undefined;
 
   if (options.unencrypted) {
-    fs.writeFileSync(outPath, rawJson, 'utf-8');
+    fs.writeFileSync(outPath, rawJson, { encoding: 'utf-8', mode: 0o600 });
   } else {
     isEncrypted = true;
-    keyUsed = options.encryptionKey || process.env.BACKUP_KEY || process.env.BACKUP_ENCRYPTION_KEY;
-    if (!keyUsed) {
-      keyUsed = crypto.randomBytes(16).toString('hex');
-      console.warn(`[CHÚ Ý BẢO MẬT] Đã tạo khóa mã hóa ngẫu nhiên: ${keyUsed}`);
-      console.warn(`Vui lòng ghi nhớ khóa này ngoài máy chủ để phục hồi khi cần thiết.`);
-    }
-    const encryptedPkg = encryptBackupData(rawJson, keyUsed);
-    fs.writeFileSync(outPath, JSON.stringify(encryptedPkg, null, 2), 'utf-8');
+    const encryptedPkg = encryptBackupData(rawJson, keyToUse);
+    fs.writeFileSync(outPath, JSON.stringify(encryptedPkg, null, 2), { encoding: 'utf-8', mode: 0o600 });
   }
 
   return {
@@ -81,7 +114,6 @@ export function exportBackupToFile(
     tableCount: Object.keys(manifest.tables).length,
     totalRows: Object.values(manifest.tables).reduce((sum: number, rows: any) => sum + rows.length, 0),
     isEncrypted,
-    keyUsed,
   };
 }
 
@@ -119,19 +151,21 @@ if (isDirectRun) {
   const defaultExt = unencrypted ? 'json' : 'enc.json';
   const outPath = outArg
     ? path.resolve(outArg)
-    : path.resolve(process.cwd(), `backups/tkc_tech_backup_${timestamp}.${defaultExt}`);
+    : path.join(resolveBackupDir(), `tkc_tech_backup_${timestamp}.${defaultExt}`);
 
-  try {
-    const summary = exportBackupToFile(dbPath, outPath, {
-      encryptionKey: keyArg,
-      unencrypted,
-    });
-    console.log(
-      `✓ Đã sao lưu thành công ${summary.tableCount} bảng (${summary.totalRows} dòng) từ '${dbPath}' ra '${summary.outPath}'` +
-        (summary.isEncrypted ? ` [ĐÃ MÃ HÓA AES-256-GCM]` : ' [KHÔNG MÃ HÓA]')
-    );
-  } catch (err: any) {
-    console.error(`✗ ${err.message}`);
-    process.exit(1);
-  }
+  (async () => {
+    try {
+      const summary = await exportBackupToFile(dbPath, outPath, {
+        encryptionKey: keyArg,
+        unencrypted,
+      });
+      console.log(
+        `✓ Đã sao lưu thành công ${summary.tableCount} bảng (${summary.totalRows} dòng) từ '${dbPath}' ra '${summary.outPath}'` +
+          (summary.isEncrypted ? ` [ĐÃ MÃ HÓA AES-256-GCM]` : ' [KHÔNG MÃ HÓA]')
+      );
+    } catch (err: any) {
+      console.error(`✗ ${err.message}`);
+      process.exit(1);
+    }
+  })();
 }

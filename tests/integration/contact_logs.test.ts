@@ -31,7 +31,7 @@ describe('Phase 5: Manual Contact Templates & Contact Logs (KT32, NT17)', () => 
     `);
   });
 
-  it('KT32 & NT17: Copying template does not automatically log contact; logging contact does not approve quote', () => {
+  it('KT32 & NT17: Copying template does not automatically log contact; logging contact does not approve quote', async () => {
     // 1. Generate text template for Zalo
     const template = warrantyService.generateContactTemplate('QUOTE', {
       customerName: 'Phan Văn Liên Lạc',
@@ -49,7 +49,7 @@ describe('Phase 5: Manual Contact Templates & Contact Logs (KT32, NT17)', () => 
     expect(contactCountBefore?.cnt).toBe(0);
 
     // 2. Admin 2 pastes and sends message via Zalo, then clicks "Đã liên hệ"
-    warrantyService.recordContactLog({
+    await warrantyService.recordContactLog({
       partnerId: 1,
       ticketId: 1,
       channel: 'ZALO',

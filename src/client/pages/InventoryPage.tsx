@@ -11,6 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import { formatVND } from '../../domain/money';
+import { AppleModelThumb } from '../components/AppleModelThumb';
+import { PhonePurchaseModal } from '../components/PhonePurchaseModal';
+import { PaginationBar } from '../components/PaginationBar';
+import { TravertineHeroHeader } from '../components/TravertineHeroHeader';
 import { inventoryApi, partnersApi } from '../api';
 
 export const InventoryPage: React.FC = () => {
@@ -18,21 +22,38 @@ export const InventoryPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Data states
+  // Pagination states (10 items per page from backend)
+  const [phonesPage, setPhonesPage] = useState(1);
+  const [phonesMeta, setPhonesMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [partsPage, setPartsPage] = useState(1);
+  const [partsMeta, setPartsMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [invSummary, setInvSummary] = useState({
+    totalDevices: 0,
+    inStockStore: 0,
+    customerCustody: 0,
+    faultyCount: 0,
+    totalItems: 0,
+  });
+
+  // Paginated table rows (10 per page) + full options for select dropdowns
   const [phones, setPhones] = useState<any[]>([]);
   const [parts, setParts] = useState<any[]>([]);
+  const [allPhonesOptions, setAllPhonesOptions] = useState<any[]>([]);
+  const [allPartsOptions, setAllPartsOptions] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
 
   // Modals & Feedback
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
+  const [showPhonePurchaseModal, setShowPhonePurchaseModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Purchase Form State
   const [purchaseSupplierId, setPurchaseSupplierId] = useState<number | null>(null);
   const [purchaseItemId, setPurchaseItemId] = useState<number | null>(null);
-  const [purchaseQty, setPurchaseQty] = useState<number | ''>(10);
-  const [purchaseUnitCost, setPurchaseUnitCost] = useState<number | ''>(250000);
+  const [purchaseQty, setPurchaseQty] = useState<number | ''>(1);
+  const [purchaseUnitCost, setPurchaseUnitCost] = useState<number | ''>('');
   const [purchasePayMethod, setPurchasePayMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'DEBT'>('BANK_TRANSFER');
 
   // Transfer Form State
@@ -42,48 +63,116 @@ export const InventoryPage: React.FC = () => {
   const [transferQty, setTransferQty] = useState<number | ''>(1);
   const [fromLoc, setFromLoc] = useState<'MAIN_STORE' | 'COUNTER' | 'CONTRACTOR'>('MAIN_STORE');
   const [toLoc, setToLoc] = useState<'MAIN_STORE' | 'COUNTER' | 'CONTRACTOR'>('COUNTER');
-  const [transferReason, setTransferReason] = useState('Chuyển máy lên quầy trưng bày bán');
+  const [transferReason, setTransferReason] = useState('');
 
   // Audit Form State
   const [auditItemId, setAuditItemId] = useState<number | null>(null);
   const [auditActualQty, setAuditActualQty] = useState<number | ''>(0);
-  const [auditReason, setAuditReason] = useState('Kiểm kê định kỳ cuối tuần');
+  const [auditReason, setAuditReason] = useState('');
+
+  const loadPhonesPage = async (targetPage = phonesPage, query = searchTerm) => {
+    const devRes = await inventoryApi.getDevices({
+      page: targetPage,
+      limit: 10,
+      search: query.trim() || undefined,
+    });
+    if (devRes.devices) {
+      setPhones(devRes.devices);
+      setPhonesMeta({
+        page: devRes.page || targetPage,
+        totalPages: devRes.totalPages || 1,
+        total: devRes.total ?? devRes.devices.length,
+      });
+      if (devRes.summary) {
+        setInvSummary((prev) => ({
+          ...prev,
+          totalDevices: devRes.summary.totalDevices ?? prev.totalDevices,
+          inStockStore: devRes.summary.inStockStore ?? prev.inStockStore,
+          customerCustody: devRes.summary.customerCustody ?? prev.customerCustody,
+          faultyCount: devRes.summary.faultyCount ?? prev.faultyCount,
+        }));
+      }
+    }
+  };
+
+  const loadPartsPage = async (targetPage = partsPage, query = searchTerm) => {
+    const itemRes = await inventoryApi.getItems({
+      page: targetPage,
+      limit: 10,
+      search: query.trim() || undefined,
+    });
+    if (itemRes.items) {
+      setParts(itemRes.items);
+      setPartsMeta({
+        page: itemRes.page || targetPage,
+        totalPages: itemRes.totalPages || 1,
+        total: itemRes.total ?? itemRes.items.length,
+      });
+      if (itemRes.summary) {
+        setInvSummary((prev) => ({
+          ...prev,
+          totalItems: itemRes.summary.totalItems ?? prev.totalItems,
+        }));
+      }
+    }
+  };
+
+  const loadDropdownOptions = async () => {
+    const [allDevs, allItms, supRes] = await Promise.all([
+      inventoryApi.getDevices({ page: 1, limit: 200 }),
+      inventoryApi.getItems({ page: 1, limit: 200 }),
+      partnersApi.getPartners({ is_supplier: 1, limit: 200 }),
+    ]);
+    if (allDevs.devices) {
+      setAllPhonesOptions(allDevs.devices);
+      if (allDevs.devices.length > 0) {
+        setTransferDeviceId((prev) => prev || allDevs.devices[0].id);
+      }
+    }
+    if (allItms.items) {
+      setAllPartsOptions(allItms.items);
+      if (allItms.items.length > 0) {
+        setPurchaseItemId((prev) => prev || allItms.items[0].id);
+        setTransferItemId((prev) => prev || allItms.items[0].id);
+        setAuditItemId((prev) => prev || allItms.items[0].id);
+        setAuditActualQty(allItms.items[0].stock_quantity || 0);
+      }
+    }
+    if (supRes.partners) {
+      setSuppliers(supRes.partners);
+      if (supRes.partners.length > 0) {
+        setPurchaseSupplierId((prev) => prev || supRes.partners[0].id);
+      }
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const devRes = await inventoryApi.getDevices();
-      if (devRes.devices) {
-        setPhones(devRes.devices);
-        if (devRes.devices.length > 0) setTransferDeviceId(devRes.devices[0].id);
-      }
-
-      const itemRes = await inventoryApi.getItems();
-      if (itemRes.items) {
-        setParts(itemRes.items);
-        if (itemRes.items.length > 0) {
-          setPurchaseItemId(itemRes.items[0].id);
-          setTransferItemId(itemRes.items[0].id);
-          setAuditItemId(itemRes.items[0].id);
-          setAuditActualQty(itemRes.items[0].stock_quantity || 0);
-        }
-      }
-
-      const supRes = await partnersApi.getPartners({ is_supplier: 1 });
-      if (supRes.partners) {
-        setSuppliers(supRes.partners);
-        if (supRes.partners.length > 0) setPurchaseSupplierId(supRes.partners[0].id);
-      }
+      await Promise.all([
+        loadPhonesPage(phonesPage, searchTerm),
+        loadPartsPage(partsPage, searchTerm),
+        loadDropdownOptions(),
+      ]);
     } catch (err: any) {
-      console.warn('API inventory fetch error:', err);
+      setLoadError(err?.message || 'Không thể tải dữ liệu kho hàng. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadDropdownOptions().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    setLoadError(null);
+    Promise.all([loadPhonesPage(phonesPage, searchTerm), loadPartsPage(partsPage, searchTerm)])
+      .catch((err: any) => setLoadError(err?.message || 'Không thể tải dữ liệu kho hàng. Vui lòng thử lại.'))
+      .finally(() => setLoading(false));
+  }, [phonesPage, partsPage, searchTerm]);
 
   const handlePurchase = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,7 +222,7 @@ export const InventoryPage: React.FC = () => {
         device_id: transferType === 'DEVICE' ? (transferDeviceId || undefined) : undefined,
         item_id: transferType === 'PART' ? (transferItemId || undefined) : undefined,
         quantity: transferType === 'PART' ? (Number(transferQty) || 0) : 1,
-        reason: transferReason,
+        reason: transferReason.trim() || 'Chuyển vị trí nội bộ',
       });
 
       setSuccessMsg(`Đã chuyển vị trí từ [${fromLoc}] sang [${toLoc}] thành công!`);
@@ -149,7 +238,7 @@ export const InventoryPage: React.FC = () => {
     setErrorMsg(null);
     try {
       if (!auditItemId) throw new Error('Vui lòng chọn linh kiện cần kiểm kê.');
-      const selectedItem = parts.find((p) => p.id === auditItemId);
+      const selectedItem = allPartsOptions.find((p) => p.id === auditItemId) || parts.find((p) => p.id === auditItemId);
       const systemQty = selectedItem?.stock_quantity ?? 0;
 
       const finalAuditQty = Number(auditActualQty) || 0;
@@ -170,18 +259,8 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  const filteredPhones = phones.filter(
-    (p) =>
-      p.device_code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.model_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p.imei1 && p.imei1.includes(searchTerm))
-  );
-
-  const filteredParts = parts.filter(
-    (p) =>
-      p.item_code?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.name?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredPhones = phones;
+  const filteredParts = parts;
 
   return (
     <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
@@ -200,129 +279,149 @@ export const InventoryPage: React.FC = () => {
         </div>
       )}
 
-      {/* Header & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 flex items-center">
-            <Package className="w-6 h-6 mr-2 text-blue-600" />
-            Quản Lý Kho Hàng & Nhập Xuất Tồn
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Phân biệt rõ: Tồn sở hữu cửa hàng vs Tài sản khách giữ hộ; Vị trí quầy / kho / thợ ngoài
-          </p>
+      {loadError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center">
+            <AlertCircle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
         </div>
+      )}
 
-        {/* Tab Buttons */}
-        <div className="flex flex-wrap gap-1 bg-white border border-slate-200/80 p-1 rounded-full shadow-2xs">
-          <button
-            onClick={() => setActiveTab('PHONES')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-              activeTab === 'PHONES' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Smartphone className="w-3.5 h-3.5 inline mr-1" /> Điện Thoại ({phones.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('PARTS')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-              activeTab === 'PARTS' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Linh Kiện ({parts.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('TRANSFER')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-              activeTab === 'TRANSFER' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5 inline mr-1" /> Chuyển Vị Trí
-          </button>
-          <button
-            onClick={() => setActiveTab('AUDIT')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-              activeTab === 'AUDIT' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5 inline mr-1" /> Kiểm Kê
-          </button>
-        </div>
-      </div>
+      {/* Header & Tabs */}
+      <TravertineHeroHeader compact
+        title="Kho hàng & nhập xuất tồn"
+        subtitle="Theo dõi máy của cửa hàng, tài sản khách gửi và vị trí lưu kho."
+        actions={
+          <div className="tkc-tab-shell inline-flex max-w-full flex-wrap items-center gap-1 p-1 rounded-2xl shadow-xs">
+            <button
+              onClick={() => setActiveTab('PHONES')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center ${
+                activeTab === 'PHONES' ? 'tkc-tab-pill-active shadow-xs' : 'tkc-tab-pill-idle'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5 inline mr-1 shrink-0" /> Điện Thoại ({invSummary.totalDevices || phonesMeta.total})
+            </button>
+            <button
+              onClick={() => setActiveTab('PARTS')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center ${
+                activeTab === 'PARTS' ? 'tkc-tab-pill-active shadow-xs' : 'tkc-tab-pill-idle'
+              }`}
+            >
+              Linh Kiện ({invSummary.totalItems || partsMeta.total})
+            </button>
+            <button
+              onClick={() => setActiveTab('TRANSFER')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center ${
+                activeTab === 'TRANSFER' ? 'tkc-tab-pill-active shadow-xs' : 'tkc-tab-pill-idle'
+              }`}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 inline mr-1 shrink-0" /> Chuyển Vị Trí
+            </button>
+            <button
+              onClick={() => setActiveTab('AUDIT')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center ${
+                activeTab === 'AUDIT' ? 'tkc-tab-pill-active shadow-xs' : 'tkc-tab-pill-idle'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 inline mr-1 shrink-0" /> Kiểm Kê
+            </button>
+          </div>
+        }
+      />
 
       {/* 4 Apple-style Inventory KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="apple-card p-4 bg-white">
+        <div className="tkc-surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500">Máy sẵn bán (IN_STOCK)</span>
             <Smartphone className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {phones.filter((p) => p.status === 'IN_STOCK' && p.ownership === 'STORE').length || 15} máy
+            {invSummary.inStockStore} máy
           </div>
           <p className="text-[11px] text-emerald-600 font-semibold mt-1">Sẵn sàng xuất giao ngay</p>
         </div>
 
-        <div className="apple-card p-4 bg-white">
+        <div className="tkc-surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500">Linh kiện & phụ kiện</span>
             <Package className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {parts.length || 26} mặt hàng
+            {invSummary.totalItems || partsMeta.total} mặt hàng
           </div>
           <p className="text-[11px] text-slate-400 font-medium mt-1">Quản lý giá vốn BQGQ</p>
         </div>
 
-        <div className="apple-card p-4 bg-white">
+        <div className="tkc-surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500">Máy khách gửi giữ hộ</span>
             <ArrowLeftRight className="w-4 h-4 text-purple-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {phones.filter((p) => p.ownership === 'CUSTOMER').length || 8} máy
+            {invSummary.customerCustody} máy
           </div>
           <p className="text-[11px] text-purple-600 font-semibold mt-1">Không tính vào vốn cửa hàng</p>
         </div>
 
-        <div className="apple-card p-4 bg-white">
+        <div className="tkc-surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-medium text-slate-500">Máy bảo hành / Lỗi</span>
             <AlertCircle className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {phones.filter((p) => p.status === 'FAULTY').length || 2} máy
+            {invSummary.faultyCount} máy
           </div>
           <p className="text-[11px] text-slate-400 font-medium mt-1">Chờ đổi trả nhà cung cấp</p>
         </div>
       </div>
 
       {/* Filter / Search Bar */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="relative max-w-sm w-full">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative w-full sm:max-w-sm">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
             type="text"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setPhonesPage(1);
+              setPartsPage(1);
+            }}
             placeholder="Tìm theo mã máy, IMEI hoặc model..."
-            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200/90 rounded-full text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs"
+            className="w-full pl-10 pr-4 py-2.5 sm:py-2 bg-white/95 backdrop-blur-md border border-[#d6c3aa]/85 rounded-full text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-xs"
           />
         </div>
 
-        <button
-          onClick={() => {
-            setErrorMsg(null);
-            setShowPurchaseModal(true);
-          }}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-full shadow-xs flex items-center cursor-pointer transition active:scale-95"
-        >
-          <Plus className="w-4 h-4 mr-1" /> Nhập Kho Mới
-        </button>
+        {(activeTab === 'PHONES' || activeTab === 'PARTS') && (
+          <button
+            onClick={() => {
+              setErrorMsg(null);
+              if (activeTab === 'PHONES') {
+                setShowPhonePurchaseModal(true);
+              } else {
+                setShowPurchaseModal(true);
+              }
+            }}
+            className="w-full sm:w-auto justify-center shrink-0 whitespace-nowrap px-4 py-2.5 sm:py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-full shadow-xs flex items-center cursor-pointer transition active:scale-95"
+          >
+            <Plus className="w-4 h-4 mr-1 shrink-0" />
+            {activeTab === 'PHONES' ? 'Nhập Máy Mới' : 'Nhập Linh Kiện Mới'}
+          </button>
+        )}
       </div>
 
       {/* Main Tab Content */}
       {activeTab === 'PHONES' && (
-        <div className="flex-1 flex flex-col justify-between min-h-[460px] bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div className="tkc-data-surface flex-1 flex flex-col justify-between min-h-[460px] rounded-2xl overflow-hidden">
           <div className="overflow-x-auto flex-1">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 border-b border-slate-100 text-xs font-bold text-slate-600 uppercase">
@@ -343,12 +442,26 @@ export const InventoryPage: React.FC = () => {
                       Đang tải danh sách máy điện thoại...
                     </td>
                   </tr>
+                ) : filteredPhones.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-slate-500 font-medium">
+                      Chưa có dữ liệu thiết bị nào trong kho.
+                    </td>
+                  </tr>
                 ) : filteredPhones.map((dev) => (
                   <tr key={dev.id || dev.device_code} className="hover:bg-slate-50">
                     <td className="py-3 px-4 font-mono font-bold text-blue-700">{dev.device_code}</td>
                     <td className="py-3 px-4 font-semibold text-slate-800">
-                      {dev.brand} {dev.model_name}
-                      <span className="block text-xs font-normal text-slate-400">{dev.physical_grade || '99%'}</span>
+                      <div className="flex items-center gap-3">
+                        <AppleModelThumb model={`${dev.brand || ''} ${dev.model_name || ''}`} color={dev.color || ''} size="md" />
+                        <div>
+                          <div>{dev.brand} {dev.model_name}</div>
+                          <span className="block text-xs font-normal text-slate-400">
+                            {dev.notes || dev.appearance_grade || dev.physical_grade || '99%'}
+                            {dev.color ? ` • ${dev.color}` : ''}
+                          </span>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-slate-600">
                       <div>{dev.imei1 || 'Chưa có IMEI'}</div>
@@ -366,7 +479,11 @@ export const InventoryPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs font-medium text-slate-700">
-                      {dev.location === 'MAIN_STORE' ? 'Kho chính' : dev.location === 'COUNTER' ? 'Quầy bán' : 'Thợ ngoài'}
+                      {(dev.current_location || dev.location) === 'MAIN_STORE'
+                        ? 'Kho chính'
+                        : (dev.current_location || dev.location) === 'COUNTER'
+                          ? 'Quầy bán'
+                          : 'Thợ ngoài'}
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -382,7 +499,7 @@ export const InventoryPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right font-bold text-slate-900">
-                      {dev.ownership === 'CUSTOMER' ? '-' : formatVND(dev.cost_price || 0)}
+                      {dev.ownership === 'CUSTOMER' ? '-' : formatVND(dev.unit_cost ?? dev.cost_price ?? 0)}
                     </td>
                   </tr>
                 ))}
@@ -390,20 +507,22 @@ export const InventoryPage: React.FC = () => {
             </table>
           </div>
 
-          {/* Table Footer */}
-          <div className="p-3.5 px-5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span className="font-medium">
-              Hiển thị {filteredPhones.length} / {phones.length} máy điện thoại • Quản lý theo từng số IMEI / Serial duy nhất
-            </span>
-            <span className="font-semibold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">
-              Trang 1 / 1
-            </span>
-          </div>
+          <PaginationBar
+            page={phonesMeta.page}
+            totalPages={phonesMeta.totalPages}
+            total={phonesMeta.total}
+            pageSize={10}
+            currentCount={filteredPhones.length}
+            noteVi="Quản lý theo từng số IMEI / Serial duy nhất"
+            noteEn="Tracked individually by unique IMEI / Serial"
+            noteZh="依唯一 IMEI／序號逐機納管"
+            onPageChange={setPhonesPage}
+          />
         </div>
       )}
 
       {activeTab === 'PARTS' && (
-        <div className="flex-1 flex flex-col justify-between min-h-[460px] bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div className="tkc-data-surface flex-1 flex flex-col justify-between min-h-[460px] rounded-2xl overflow-hidden">
           <div className="overflow-x-auto flex-1">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50/80 border-b border-slate-100 text-xs font-bold text-slate-600 uppercase">
@@ -417,7 +536,19 @@ export const InventoryPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredParts.map((p) => (
+                {loading && parts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-xs text-slate-500">
+                      Đang tải danh sách linh kiện...
+                    </td>
+                  </tr>
+                ) : filteredParts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-xs text-slate-500 font-medium">
+                      Chưa có dữ liệu linh kiện / phụ kiện nào trong kho.
+                    </td>
+                  </tr>
+                ) : filteredParts.map((p) => (
                   <tr key={p.id || p.item_code} className="hover:bg-slate-50">
                     <td className="py-3 px-4 font-mono font-bold text-slate-700">{p.item_code}</td>
                     <td className="py-3 px-4 font-semibold text-slate-800">{p.name}</td>
@@ -449,20 +580,22 @@ export const InventoryPage: React.FC = () => {
             </table>
           </div>
 
-          {/* Table Footer */}
-          <div className="p-3.5 px-5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span className="font-medium">
-              Hiển thị {filteredParts.length} / {parts.length} loại linh kiện & phụ kiện • Tính giá vốn theo phương pháp BQGQ
-            </span>
-            <span className="font-semibold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">
-              Trang 1 / 1
-            </span>
-          </div>
+          <PaginationBar
+            page={partsMeta.page}
+            totalPages={partsMeta.totalPages}
+            total={partsMeta.total}
+            pageSize={10}
+            currentCount={filteredParts.length}
+            noteVi="Tính giá vốn theo phương pháp BQGQ"
+            noteEn="Moving average cost (MAC) valuation"
+            noteZh="採用移動平均法計算單位成本"
+            onPageChange={setPartsPage}
+          />
         </div>
       )}
 
       {activeTab === 'TRANSFER' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-xl">
+        <div className="tkc-data-surface rounded-2xl p-6 max-w-xl">
           <h3 className="font-bold text-slate-900 text-base mb-1">Chuyển Vị Trí Hàng Hóa / Thiết Bị</h3>
           <p className="text-xs text-slate-500 mb-4">Ghi nhận chính xác giữa: Kho chính, Quầy bán, Thợ ngoài (TH07)</p>
 
@@ -496,9 +629,9 @@ export const InventoryPage: React.FC = () => {
                   onChange={(e) => setTransferDeviceId(Number(e.target.value))}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none bg-white text-xs"
                 >
-                  {phones.map((d) => (
+                  {(allPhonesOptions.length > 0 ? allPhonesOptions : phones).map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.device_code} - {d.brand} {d.model_name} (Hiện ở: {d.location})
+                      {d.device_code} - {d.brand} {d.model_name} (Hiện ở: {d.current_location || d.location})
                     </option>
                   ))}
                 </select>
@@ -512,7 +645,7 @@ export const InventoryPage: React.FC = () => {
                     onChange={(e) => setTransferItemId(Number(e.target.value))}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none bg-white text-xs"
                   >
-                    {parts.map((p) => (
+                    {(allPartsOptions.length > 0 ? allPartsOptions : parts).map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.item_code} - {p.name}
                       </option>
@@ -567,6 +700,7 @@ export const InventoryPage: React.FC = () => {
                 type="text"
                 value={transferReason}
                 onChange={(e) => setTransferReason(e.target.value)}
+                placeholder="Nhập ghi chú chuyển kho..."
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none"
               />
             </div>
@@ -582,10 +716,10 @@ export const InventoryPage: React.FC = () => {
       )}
 
       {activeTab === 'AUDIT' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-xl">
+        <div className="tkc-data-surface rounded-2xl p-6 max-w-xl">
           <h3 className="font-bold text-slate-900 text-base mb-1">Biên Bản Kiểm Kê & Cân Đối Tồn Kho</h3>
           <p className="text-xs text-slate-500 mb-4">
-            Ghi nhận chênh lệch thực tế vs phần mềm; tự động sinh chứng từ điều chỉnh có lý do bắt buộc (TH08, NT07)
+            Ghi nhận chênh lệch thực tế với sổ kho; tự động tạo chứng từ điều chỉnh có lý do bắt buộc.
           </p>
 
           <form onSubmit={handleAudit} className="space-y-4 text-xs">
@@ -596,12 +730,12 @@ export const InventoryPage: React.FC = () => {
                 onChange={(e) => {
                   const id = Number(e.target.value);
                   setAuditItemId(id);
-                  const found = parts.find((p) => p.id === id);
+                  const found = (allPartsOptions.length > 0 ? allPartsOptions : parts).find((p) => p.id === id);
                   if (found) setAuditActualQty(found.stock_quantity ?? 0);
                 }}
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none bg-white text-xs"
               >
-                {parts.map((p) => (
+                {(allPartsOptions.length > 0 ? allPartsOptions : parts).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.item_code} - {p.name} (Tồn phần mềm: {p.stock_quantity ?? 0})
                   </option>
@@ -613,7 +747,7 @@ export const InventoryPage: React.FC = () => {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Tồn phần mềm hiện tại</label>
                 <div className="px-3 py-2 bg-slate-100 rounded-xl border border-slate-200 font-bold text-slate-700">
-                  {parts.find((p) => p.id === auditItemId)?.stock_quantity ?? 0}
+                  {(allPartsOptions.length > 0 ? allPartsOptions : parts).find((p) => p.id === auditItemId)?.stock_quantity ?? 0}
                 </div>
               </div>
               <div>
@@ -636,7 +770,7 @@ export const InventoryPage: React.FC = () => {
                 type="text"
                 value={auditReason}
                 onChange={(e) => setAuditReason(e.target.value)}
-                placeholder="Ví dụ: Rơi vỡ trong lúc sửa, hao hụt kiểm kê..."
+                placeholder="Nhập lý do điều chỉnh kiểm kê..."
                 required
                 className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none"
               />
@@ -652,7 +786,21 @@ export const InventoryPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal: Nhập Kho Mới */}
+      {/* Modal: Nhập Điện Thoại Mua Mới */}
+      {showPhonePurchaseModal && (
+        <PhonePurchaseModal
+          suppliers={suppliers}
+          defaultSupplierId={purchaseSupplierId}
+          onClose={() => setShowPhonePurchaseModal(false)}
+          onSuccess={async (msg) => {
+            setSuccessMsg(msg);
+            await loadData();
+            setTimeout(() => setSuccessMsg(null), 4000);
+          }}
+        />
+      )}
+
+      {/* Modal: Nhập Kho Linh Kiện Mới */}
       {showPurchaseModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
@@ -689,7 +837,7 @@ export const InventoryPage: React.FC = () => {
                   onChange={(e) => setPurchaseItemId(Number(e.target.value))}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none bg-white text-xs"
                 >
-                  {parts.map((p) => (
+                  {(allPartsOptions.length > 0 ? allPartsOptions : parts).map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.item_code} - {p.name} ({p.quality_grade})
                     </option>

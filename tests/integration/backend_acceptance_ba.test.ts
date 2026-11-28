@@ -173,7 +173,11 @@ describe('Comprehensive Backend Acceptance Test Suite (BA01 - BA28)', () => {
       VALUES (99, 'BH-DH-BA07', 99, 99, 'Màn hình', '2026-11-01', '2027-05-01', '2027-05-01', 'ACTIVE', 'hash99');
     `);
 
-    const res = await app.request('/api/public/warranty/phone?phone=0901234567');
+    const res = await app.request('/api/public/warranty/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '0901234567' }),
+    });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.phone_searched).toBe('0901***567');
@@ -185,7 +189,11 @@ describe('Comprehensive Backend Acceptance Test Suite (BA01 - BA28)', () => {
 
   // BA08: Public warranty lookup handles non-existent phone gracefully
   it('BA08: Public warranty lookup for unknown phone returns empty list with 200', async () => {
-    const res = await app.request('/api/public/warranty/phone?phone=0999999999');
+    const res = await app.request('/api/public/warranty/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '0999999999' }),
+    });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.warranties).toHaveLength(0);
@@ -205,7 +213,11 @@ describe('Comprehensive Backend Acceptance Test Suite (BA01 - BA28)', () => {
         (102, 'SC-ACTIVE', 1, 102, 'Mất nguồn', 'REPAIRING', 'h102', '2026-11-15 10:00:00', 1);
     `);
 
-    const res = await app.request('/api/public/repair/phone?phone=0901234567');
+    const res = await app.request('/api/public/repair/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '0901234567' }),
+    });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.tickets).toHaveLength(2);
@@ -218,11 +230,13 @@ describe('Comprehensive Backend Acceptance Test Suite (BA01 - BA28)', () => {
 
   // BA10: Public tracking rate limiting returns 429 when threshold exceeded
   it('BA10: Public lookup enforces rate limiting (429 Too Many Requests)', async () => {
-    // 10 requests are allowed; the 11th from same IP should get 429
+    // 10 requests are allowed; the 11th should get 429 even if untrusted proxy headers vary
     let lastStatus = 200;
     for (let i = 0; i < 11; i++) {
-      const res = await app.request('/api/public/warranty/phone?phone=0901234567', {
-        headers: { 'cf-connecting-ip': '203.0.113.195' },
+      const res = await app.request('/api/public/warranty/phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `203.0.113.${195 + i}` },
+        body: JSON.stringify({ phone: '0901234567' }),
       });
       lastStatus = res.status;
     }

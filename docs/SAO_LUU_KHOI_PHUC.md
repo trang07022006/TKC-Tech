@@ -14,9 +14,9 @@ Tài liệu này quy định chi tiết quy trình sao lưu định kỳ, cơ ch
 - **Thuật toán mã hóa:** Chuẩn công nghiệp `AES-256-GCM` kết hợp hàm phái sinh khóa `scrypt` với muối ngẫu nhiên (salt 16 bytes) và IV 12 bytes.
 - **Xác thực toàn vẹn (Integrity Check):** Bản mã hóa được bảo vệ bởi GCM Authentication Tag và mã băm `SHA-256` của toàn bộ ciphertext. Mọi hành vi sửa đổi dữ liệu hay nhập sai khóa giải mã sẽ bị phát hiện và từ chối khôi phục ngay lập tức.
 - **Nguyên tắc quản lý khóa (Secret Separation):**
-  - Khóa giải mã được truyền qua tham số `--key` hoặc biến môi trường `BACKUP_KEY`.
-  - Tuyệt đối không lưu khóa trong file sao lưu hoặc đẩy lên kho mã nguồn Git.
-  - Chủ cửa hàng phải lưu trữ khóa phục hồi độc lập tại nơi an toàn (ví dụ: trình quản lý mật khẩu cá nhân, USB bảo mật cất két sắt).
+  - Khóa mã hóa tối thiểu 8 ký tự bắt buộc phải do chủ cửa hàng cung cấp (nhập trực tiếp trên giao diện **Sao lưu & Dữ liệu** / **Cài đặt**, hoặc truyền qua `--key` / biến môi trường `BACKUP_KEY` ở dòng lệnh).
+  - Hệ thống **không bao giờ** tự sinh khóa ngẫu nhiên rồi in ra log và **không cho phép** tải bản sao lưu JSON trần không mã hóa (`GET /backup/export` trả `405`, cờ `--unencrypted` bị khóa trên production).
+  - Chủ cửa hàng phải lưu trữ khóa phục hồi độc lập tại nơi an toàn (trình quản lý mật khẩu cá nhân, USB bảo mật cất két sắt) và sao chép kèm tệp `<ten_db>.tombstones.json` khi sao lưu ra ngoài máy chủ.
 
 ### 1.3. Lưu Trữ Ngoài Máy (Offsite Backup) & Vòng Đời Bản Sao Lưu
 - **Lưu trữ ngoài máy:** Tệp sao lưu sau khi tạo cần được sao chép ra thiết bị lưu trữ ngoài (ổ cứng gắn ngoài, USB bảo mật) hoặc đồng bộ lên bộ nhớ đám mây riêng tư có phân quyền nghiêm ngặt.
@@ -31,29 +31,30 @@ Tài liệu này quy định chi tiết quy trình sao lưu định kỳ, cơ ch
 
 ### 2.1. Lệnh Sao Lưu Dữ Liệu
 ```powershell
-# 1. Sao lưu database mặc định với khóa mã hóa chỉ định
-npm.cmd run backup -- --key "MatKhauSaoLuu@TKC2026"
+# 1. Đặt khóa mã hóa bí mật (>= 8 ký tự) trong phiên làm việc và sao lưu database vận hành ngoài thư mục web
+$env:BACKUP_KEY = "<KHOA_MA_HOA_SAO_LUU_CUA_CHU_CUA_HANG>"
+npm.cmd run backup -- --db "C:\TKC_Data\tkc_tech.db" --out "C:\TKC_Backups\tkc_backup_$(Get-Date -Format 'yyyyMMdd_HHmm').enc.json"
 
-# 2. Sao lưu database chỉ định cụ thể (ví dụ bản production)
-npm.cmd run backup -- --db data/tkc_tech.db --out backups/tkc_backup_20261120.enc.json --key "MatKhauSaoLuu@TKC2026"
-
-# 3. Sao lưu không mã hóa (chỉ dùng cho môi trường kiểm thử nội bộ)
-npm.cmd run backup -- --db data/tkc_tech_dev.db --out backups/test_plain.json --unencrypted
+# 2. Xóa biến khóa khỏi phiên PowerShell sau khi hoàn tất
+Remove-Item Env:BACKUP_KEY -ErrorAction SilentlyContinue
 ```
 
-### 2.2. Lệnh Phục Hồi Dữ Liệu Vào Cơ Sở Dữ Liệu Độc Lập
+### 2.2. Lệnh Phục Hồi Dữ Liệu An Toàn (Staging + Không Phá Hủy Dữ Liệu Đích)
 > [!IMPORTANT]
-> Script phục hồi có cơ chế bảo vệ: nếu file đích đã tồn tại và không rỗng, script sẽ từ chối ghi đè để tránh vô tình phá hủy database đang vận hành. Để ghi đè có chủ đích, cần thêm cờ `--force`.
+> - Công cụ luôn giải mã, kiểm tra chữ ký `AES-256-GCM`/`SHA-256`, phục hồi sang tệp tạm và chạy `PRAGMA foreign_key_check` **trước khi** chạm vào tệp database đích. Nếu chọn sai khóa hoặc tệp sao lưu hỏng (kể cả khi có `--force`), database hiện tại vẫn còn nguyên 100%.
+> - Trên môi trường `NODE_ENV=production`, khi phục hồi sang máy mới cần truyền kèm `--tombstones <file.tombstones.json>` (hoặc `--source <live.db>`) để tự động tái áp dụng ẩn danh khách đã yêu cầu xóa dữ liệu; nếu thiếu cả hai, có thể dùng `--allow-quarantine` để phục hồi ở chế độ tạm khóa tra cứu công khai (`503`) cho đến khi rà soát xong.
 
 ```powershell
-# Phục hồi vào database mới độc lập từ tệp sao lưu đã mã hóa
-npm.cmd run restore -- --in backups/tkc_backup_20261120.enc.json --target data/restored_test.db --key "MatKhauSaoLuu@TKC2026"
+# Phục hồi vào database mới độc lập từ tệp sao lưu đã mã hóa kèm tệp tombstones
+$env:BACKUP_KEY = "<KHOA_MA_HOA_SAO_LUU_CUA_CHU_CUA_HANG>"
+npm.cmd run restore -- --in "C:\TKC_Backups\tkc_backup_YYYYMMDD_HHMM.enc.json" --target "C:\TKC_Backups\restored_verify.db" --tombstones "C:\TKC_Data\tkc_tech.db.tombstones.json"
+Remove-Item Env:BACKUP_KEY -ErrorAction SilentlyContinue
 ```
 
 ### 2.3. Lệnh Đối Soát Toàn Diện Sau Phục Hồi
 Sau khi phục hồi, chạy script đối chiếu tự động để so khớp 100% dữ liệu và dòng tiền giữa nguồn và đích:
 ```powershell
-npm.cmd run verify-restore -- --source data/tkc_tech.db --target data/restored_test.db
+npm.cmd run verify-restore -- --source data/tkc_tech.db --target data/restored_verify.db
 ```
 
 ---

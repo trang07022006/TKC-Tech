@@ -121,7 +121,7 @@ describe('Original Review Regressions (R01 - R14 Exact Meanings)', () => {
         date: '2026-11-15',
       })
     ).rejects.toThrow('INSUFFICIENT_STOCK');
-    expect(inventory.getPartStockBalance(1).totalQty).toBe(0);
+    expect((await inventory.getPartStockBalance(1)).totalQty).toBe(0);
   });
 
   it('R03: trade-in records phone outflow, cost, sold phone line and warranty', async () => {
@@ -135,7 +135,7 @@ describe('Original Review Regressions (R01 - R14 Exact Meanings)', () => {
     const warranty = db.prepare('SELECT COUNT(*) n FROM warranty_entitlements WHERE device_id=?').bind(deviceId).first<any>();
     expect({
       newPhoneStock: row.qty,
-      profit: reports.generateFinancialPnLReport('2026-11-01', '2026-11-30').grossProfit,
+      profit: (await reports.generateFinancialPnLReport('2026-11-01', '2026-11-30')).grossProfit,
       lines: lines.n,
       warranty: warranty.n,
     }).toEqual({ newPhoneStock: 0, profit: 4000000, lines: 1, warranty: 1 });
@@ -197,7 +197,7 @@ describe('Original Review Regressions (R01 - R14 Exact Meanings)', () => {
       deposit_amount: 1000000,
       deposit_account_id: 1,
     });
-    expect(new PrivacyService(db).evaluatePartner(1).isEligible).toBe(false);
+    expect((await new PrivacyService(db).evaluatePartner(1)).isEligible).toBe(false);
   });
 
   it('R08: active repair warranty blocks anonymization', async () => {
@@ -210,7 +210,7 @@ describe('Original Review Regressions (R01 - R14 Exact Meanings)', () => {
       userId: 1,
       warrantyMonths: 3,
     });
-    expect(new PrivacyService(db).evaluatePartner(1).isEligible).toBe(false);
+    expect((await new PrivacyService(db).evaluatePartner(1)).isEligible).toBe(false);
   });
 
   it('R09: partial unused-part return preserves remaining returnable quantity across multiple calls', async () => {
@@ -232,7 +232,7 @@ describe('Original Review Regressions (R01 - R14 Exact Meanings)', () => {
     const usedPartId = db.prepare('SELECT id FROM repair_parts_used').first<any>().id;
     await repairs.returnUnusedParts({ usedPartId, returnQty: 1, condition: 'NEW', userId: 1, date: '2026-11-15' });
     await repairs.returnUnusedParts({ usedPartId, returnQty: 1, condition: 'NEW', userId: 1, date: '2026-11-15' });
-    expect(inventory.getPartStockBalance(1).totalQty).toBe(2);
+    expect((await inventory.getPartStockBalance(1)).totalQty).toBe(2);
 
     // Returning more than originally issued is rejected
     await expect(
@@ -266,16 +266,16 @@ describe('Original Review Regressions (R01 - R14 Exact Meanings)', () => {
       userId: 1,
       warrantyMonths: 0,
     });
-    expect(reports.generateFinancialPnLReport('2026-11-01', '2026-11-30').grossProfit).toBe(900000);
+    expect((await reports.generateFinancialPnLReport('2026-11-01', '2026-11-30')).grossProfit).toBe(900000);
   });
 
   it('R11: restoring an older snapshot does not resurrect subsequently removed PII', async () => {
     const backupService = new BackupService(db);
-    const olderBackup = backupService.createBackup();
+    const olderBackup = await backupService.createBackup();
     await new PrivacyService(db).anonymizeCustomer(1, 1, 'Review deletion request');
     const target = createTestDb();
     try {
-      backupService.restoreToTargetDatabase(olderBackup, target);
+      await backupService.restoreToTargetDatabase(olderBackup, target);
       expect(target.prepare('SELECT phone, is_anonymized FROM partners WHERE id=1').first<any>()).toEqual({
         phone: null,
         is_anonymized: 1,
@@ -301,7 +301,7 @@ describe('Original Review Regressions (R01 - R14 Exact Meanings)', () => {
 
   it('R13: monthly inventory report includes phones', async () => {
     await stockPhone();
-    const report = reports.generateInventoryNXTReport('2026-11-01', '2026-11-30');
+    const report = await reports.generateInventoryNXTReport('2026-11-01', '2026-11-30');
     expect(report.devices.some((i) => i.deviceCode === 'PHONE-1')).toBe(true);
   });
 

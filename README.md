@@ -1,134 +1,181 @@
 # TKC Tech — Hệ Thống Quản Lý Bán Điện Thoại, Sửa Chữa và Bảo Hành
 
-Hệ thống ứng dụng web chuyên dụng cho cửa hàng nhỏ **TKC Tech** (Điện thoại • Sửa chữa • Bảo hành), tích hợp quản lý kho theo từng chiếc (Serial/IMEI) và theo số lượng linh kiện, tài chính thu chi, công nợ và báo cáo lợi nhuận quản trị.
+Ứng dụng web quản trị và tra cứu khách hàng cho cửa hàng **TKC Tech** (Điện thoại • Sửa chữa • Bảo hành), quản lý tồn kho theo từng chiếc (IMEI/Serial) và linh kiện (bình quân gia quyền), bán hàng/đặt cọc/thu cũ đổi mới, sửa chữa, bảo hành điện tử, thu chi công nợ và khóa kỳ kế toán. Hỗ trợ chạy **Cloudflare Workers Free + D1 Free** (một địa chỉ HTTPS duy nhất phục vụ giao diện `dist/` + API `/api/*`) và vẫn giữ đầy đủ chế độ **Node.js + SQLite local**.
 
-Toàn bộ ứng dụng sẵn sàng 100% cho **Demo Offline / Local**, chi phí 0đ, không phát sinh cước SMS hay OTP, bảo vệ toàn vẹn dữ liệu.
-
----
-
-## 1. Thông Tin Tài Khoản & Môi Trường Demo Local
-
-### 1.1. Ba tài khoản Quản trị viên (Quyền hạn ngang nhau, không phân cấp)
-Hệ thống thiết lập đúng 3 tài khoản quản trị viên độc lập. Mọi thao tác lập phiếu, sửa đơn, ghi sổ quỹ đều lưu nhật ký kiểm toán (Audit Log) theo từng người thao tác:
-
-| Tài khoản (Username) | Mật khẩu (Password) | Quyền hạn |
-|---|---|---|
-| `admin1` | `TkcTech@Admin1_2026` | Toàn quyền nghiệp vụ (Quản trị viên 1) |
-| `admin2` | `TkcTech@Admin2_2026` | Toàn quyền nghiệp vụ (Quản trị viên 2) |
-| `admin3` | `TkcTech@Admin3_2026` | Toàn quyền nghiệp vụ (Quản trị viên 3) |
-
-### 1.2. Dữ liệu khách hàng mẫu để tra cứu
-- **Khách hàng 1:** `0901000001` (Phạm Hoàng Nam — có cả quyền bảo hành mua máy và phiếu bảo hành linh kiện).
-- **Khách hàng 2:** `0901000002` (Lê Thị Thu Thảo — có phiếu sửa chữa và bảo hành).
-- **Khách hàng 3:** `0901000003` (Trần Minh Tuấn — nhiều thiết bị bảo hành).
+- **Phiên bản môi trường đã kiểm thử:** Node.js `v24.19.0` (`node:sqlite` tích hợp sẵn), npm `11.17.0`, Wrangler `4.168.0`.
+- **Đa ngôn ngữ & tiền tệ:** Tiếng Việt / English / 繁體中文; `VND (₫)` / `USD ($)` / `TWD (NT$)` tự động đồng bộ tỷ giá lúc `00:00` giờ Việt Nam.
 
 ---
 
-## 2. Hướng Dẫn Khởi Chạy Trên Máy Local (Windows PowerShell)
+## 0. Triển Khai Bản Thử Lên Cloudflare Workers Free + D1 Free (PowerShell)
 
-> [!TIP]
-> Trên môi trường Windows PowerShell, luôn sử dụng lệnh `npm.cmd` để tránh bị chặn bởi chính sách thực thi script của PowerShell.
+> [!IMPORTANT]
+> Chỉ sử dụng gói miễn phí (`Workers Free` + `D1 Free`, tên miền mặc định `*.workers.dev`). Môi trường staging dùng database riêng `tkc-tech-staging-db` và **chỉ nhập dữ liệu giả** — không tải database, bản sao lưu hay tài khoản thật lên staging.
 
-### Bước 1: Khởi tạo database và chạy Migration
-Lệnh sau áp dụng các tệp migration `0001` đến `0003` an toàn (hỗ trợ comment stripping, idempotent columns):
+### Khôi phục tài khoản quản trị
+
+Trong thư mục dự án, người quản lý Cloudflare đã đăng nhập Wrangler có thể cấp mã cho một tài khoản đang hoạt động. Thay `TEN_DANG_NHAP` bằng đúng tên đăng nhập của người cần hỗ trợ.
+
 ```powershell
-npm.cmd run migrate
+npx.cmd tsx scripts/issue_recovery.ts --remote TEN_DANG_NHAP
 ```
 
-### Bước 2: Nạp dữ liệu mẫu đối soát (Seed Data)
-Nạp dữ liệu chuẩn hóa, đối soát 100% dòng tiền (25.000.000đ tiền mặt + 85.000.000đ tài khoản ngân hàng), khởi tạo 15 máy tồn kho, 26 mặt hàng linh kiện/phụ kiện, 8 phiếu sửa chữa và quyền bảo hành:
+Dùng `--local` cho Wrangler local hoặc `--node` cho máy chủ Node. Chạy các migration tương ứng trước khi cấp mã lần đầu. Sau khi xác nhận danh tính người nhận, chuyển mã qua kênh riêng. Người nhận chọn **Quên mật khẩu?**, nhập tên đăng nhập, mã và mật khẩu mới. Mã có hiệu lực 15 phút, dùng một lần. Cấp mã mới sẽ thay thế mã trước. Đặt lại mật khẩu thành công sẽ thu hồi các phiên đăng nhập cũ.
+
+### A. Chạy & kiểm thử bản Workers + D1 trên máy cá nhân (Wrangler local)
 ```powershell
-npm.cmd run seed
+# 1. Cài đặt gói và build giao diện sạch vào dist/ (chỉ gồm tài nguyên web tĩnh)
+npm.cmd ci
+npm.cmd run build
+
+# 2. Áp dụng migration D1 sạch (migrations_d1/0001..0002) vào D1 cục bộ
+npm.cmd run d1:migrate:local
+
+# 3. Khởi tạo 3 tài khoản quản trị riêng biệt cho môi trường thử (chạy lại không ghi đè mật khẩu)
+$env:ADMIN1_PASSWORD = "<MAT_KHAU_THU_ADMIN_1>"
+$env:ADMIN2_PASSWORD = "<MAT_KHAU_THU_ADMIN_2>"
+$env:ADMIN3_PASSWORD = "<MAT_KHAU_THU_ADMIN_3>"
+npm.cmd run d1:init-admins:local
+Remove-Item Env:ADMIN1_PASSWORD, Env:ADMIN2_PASSWORD, Env:ADMIN3_PASSWORD -ErrorAction SilentlyContinue
+
+# 4. Chạy Worker + Static Assets + D1 cục bộ tại http://127.0.0.1:8788
+npx.cmd wrangler dev --local --port 8788
+
+# 5. Kiểm tra đóng gói deploy dry-run (không tải lên mạng)
+npm.cmd run d1:dry-run
 ```
 
-### Bước 3: Khởi chạy máy chủ phát triển
+### B. Đưa bản thử staging lên Internet (`*.workers.dev` — Gói Miễn Phí)
 ```powershell
-npm.cmd run dev -- --host 127.0.0.1
-```
-Mở trình duyệt truy cập: **`http://127.0.0.1:5173`** hoặc **`http://localhost:5173`**
+# 1. Đăng nhập tài khoản Cloudflare trên trình duyệt (không gửi mật khẩu/token vào chat)
+npx.cmd wrangler login
+npx.cmd wrangler whoami
 
-### Bước 4: Chạy kiểm thử tự động (158 bài kiểm thử)
-```powershell
-npm.cmd test
+# 2. Tạo database D1 staging riêng (Free) rồi dán database_id nhận được vào wrangler.toml
+npx.cmd wrangler d1 create tkc-tech-staging-db
+
+# 3. Áp dụng migration D1 lên database staging từ xa
+npm.cmd run d1:migrate:remote
+
+# 4. Khởi tạo 3 tài khoản quản trị staging riêng biệt (an toàn, chạy lại không ghi đè)
+$env:ADMIN1_PASSWORD = "<MAT_KHAU_STAGING_1>"
+$env:ADMIN2_PASSWORD = "<MAT_KHAU_STAGING_2>"
+$env:ADMIN3_PASSWORD = "<MAT_KHAU_STAGING_3>"
+npm.cmd run d1:init-admins:remote
+Remove-Item Env:ADMIN1_PASSWORD, Env:ADMIN2_PASSWORD, Env:ADMIN3_PASSWORD -ErrorAction SilentlyContinue
+
+# 5. (Khuyến nghị) Đặt khóa mã hóa bí mật phía máy chủ trên Cloudflare Worker
+npx.cmd wrangler secret put APP_ENCRYPTION_KEY
+
+# 6. Build và triển khai bản thử lên workers.dev
+npm.cmd run d1:deploy
 ```
-Kiểm tra bản build tĩnh sẵn sàng đóng gói:
+
+### C. Kiểm thử khôi phục tệp sao lưu mã hóa sang D1 thử độc lập & đối chiếu 14 chỉ mục
 ```powershell
+# Khôi phục tệp .enc.json tải từ mục Sao lưu của Worker vào một D1 local độc lập và đối soát 14/14 chỉ mục + FK = 0
+npm.cmd run d1:verify-restore -- --in "C:\DuongDan\tkc_tech_backup.enc.json" --key "<KHOA_MA_HOA>" --local
+```
+
+---
+
+## 1. Quy Trình Khởi Chạy Vận Hành Local (Node.js + SQLite — Windows PowerShell)
+
+> [!IMPORTANT]
+> Khi triển khai lên Internet hoặc máy chủ cửa hàng, đặt `DB_PATH` trỏ tới **ổ đĩa lưu trữ lâu dài nằm ngoài thư mục mã nguồn** để không bị mất dữ liệu khi cập nhật phiên bản mới.
+
+### Bước 1: Cài đặt đúng gói theo `package-lock.json` và đóng gói giao diện
+```powershell
+npm.cmd ci
 npm.cmd run build
 ```
 
----
+### Bước 2: Khởi tạo cấu trúc database sạch (0 giao dịch mẫu)
+```powershell
+# Đặt đường dẫn database thật tách khỏi thư mục code (ví dụ D:\tkc_data\tkc_tech.db hoặc data\tkc_tech.db khi chạy local)
+$env:DB_PATH = "C:\TKC_Data\tkc_tech.db"
+npm.cmd run migrate -- --db $env:DB_PATH
+```
 
-## 3. Kịch Bản Demo Trọn Vẹn Quy Trình Nghiệp Vụ Cửa Hàng
+### Bước 3: Tạo 3 tài khoản quản trị viên bình quyền (`admin1`, `admin2`, `admin3`)
+Mỗi quản trị viên bắt buộc có mật khẩu riêng tối thiểu 8 ký tự (lấy từ nơi lưu bí mật của chủ cửa hàng). Nếu thiếu mật khẩu cho tài khoản mới hoặc trùng mật khẩu, lệnh sẽ báo lỗi và dừng trước khi tạo; khi chạy lại trên database đã có tài khoản, mật khẩu hiện có được giữ nguyên:
+```powershell
+$env:DB_PATH = "C:\TKC_Data\tkc_tech.db"
+$env:ADMIN1_PASSWORD = "<MAT_KHAU_RIENG_ADMIN_1>"
+$env:ADMIN2_PASSWORD = "<MAT_KHAU_RIENG_ADMIN_2>"
+$env:ADMIN3_PASSWORD = "<MAT_KHAU_RIENG_ADMIN_3>"
+npm.cmd run init-admins -- --db $env:DB_PATH
 
-### Kịch bản 1: Bán ngay (Giao máy) & Thu tiền tức thì
-1. Đăng nhập vào hệ thống với tài khoản `admin1` / `TkcTech@Admin1_2026`.
-2. Vào mục **Bán hàng** (`/sales`). Bấm **+ Tạo Đơn Bán Mới**.
-3. Chọn khách hàng (ví dụ: *Lê Thị Thu Thảo* hoặc tạo mới), chọn điện thoại có sẵn trong kho (ví dụ: *iPhone 14 Pro 128GB*).
-4. Chọn hình thức **Bán ngay (Giao máy)**, chọn phương thức thanh toán **Tiền mặt** hoặc **Chuyển khoản** đủ 100% số tiền.
-5. Bấm **Xác Nhận Tạo Đơn**:
-   - Hệ thống tự động xuất kho chiếc máy (`OUT_SALE`), chuyển vị trí sang `RETURNED_CUSTOMER`.
-   - Ghi nhận phiếu thu quỹ vào tài khoản tương ứng, công nợ đơn bằng 0đ.
-   - Trạng thái đơn đổi thành **ĐÃ THANH TOÁN** / **ĐÃ GIAO**.
-   - Tự động kích hoạt quyền bảo hành điện tử chính thức và phát hành mã token tra cứu.
-6. Bấm **In Phiếu / Hóa Đơn**:
-   - Phiếu in A4/A5 hiển thị đầy đủ thông tin máy, bảo hành và **mã QR quét thực tế** dẫn về liên kết tra cứu trên trình duyệt di động.
-   - Giá vốn máy và ghi chú nội bộ được che hoàn toàn, bảo vệ dữ liệu nhạy cảm.
+# Xóa biến mật khẩu khỏi phiên PowerShell sau khi khởi tạo xong
+Remove-Item Env:ADMIN1_PASSWORD, Env:ADMIN2_PASSWORD, Env:ADMIN3_PASSWORD -ErrorAction SilentlyContinue
+```
 
-### Kịch bản 2: Tra cứu bảo hành điện tử bằng Số Điện Thoại
-1. Mở mục **Cổng khách hàng** trên menu bên trái -> chọn **Tra cứu bảo hành** (hoặc truy cập `http://localhost:5173/track/warranty`).
-2. Ô nhập mặc định ghi rõ: **"Nhập số điện thoại của bạn"**.
-3. Nhập số điện thoại khách hàng vừa mua máy hoặc số mẫu `0901000001` -> bấm **Tra cứu bảo hành**.
-4. Giao diện trả về danh sách các quyền bảo hành hợp lệ:
-   - Tên thiết bị, hạng mục bảo hành, ngày nhận, thời hạn bảo hành đến ngày nào, số ngày bảo hành còn lại.
-   - Tuyệt đối không để lộ họ tên đầy đủ, IMEI nguyên bản hay dữ liệu giá vốn nội bộ.
-5. Chuyển sang tab **Mã QR / Mã bí mật (Bổ sung)** để quét mã QR in trên hóa đơn.
-
-### Kịch bản 3: Tiếp nhận sửa chữa & Liên hệ Zalo thủ công (0đ SMS/OTP)
-1. Vào mục **Sửa chữa** (`/repairs`). Bấm **+ Tiếp Nhận Sửa Chữa**.
-2. Nhập số điện thoại người mang máy đến gửi (`contact_phone`). Nếu khác chủ máy cũ, hệ thống tự động lưu số liên hệ riêng biệt.
-3. Trong danh sách phiếu sửa chữa, số liên hệ `contact_phone` được ưu tiên hiển thị trước số điện thoại khách cũ.
-4. Bấm nút **Gửi Zalo**:
-   - Khung hội thoại soạn sẵn mẫu thông báo tiếp nhận / báo giá với đường link theo dõi chứa domain động của cửa hàng.
-   - Nhân viên bấm **Sao chép nội dung** để dán sang Zalo cá nhân gửi cho khách.
-   - Bấm **Đã Liên Hệ Thành Công**: hệ thống ghi nhận nhật ký liên lạc vào bảng `contact_logs` lưu trữ vĩnh viễn phục vụ đối soát.
-
-### Kịch bản 4: Xử lý bảo hành theo thiết kế giao diện chuẩn
-1. Vào mục **Bảo hành** (`/warranties`).
-2. Giao diện hiển thị 4 thẻ chỉ số KPI: *Còn hiệu lực*, *Đang xử lý*, *Chờ trả khách*, *Sắp hết hạn*.
-3. Bảng dữ liệu hiển thị trạng thái phân loại màu sắc: Đang xử lý (xanh lá), Chờ linh kiện (cam), Chờ trả khách (xanh dương), Đang kiểm tra (xám).
-4. Chọn một phiếu để xem cột chi tiết bên phải (hình ảnh máy, IMEI 4 số cuối, tiến trình tiếp nhận, nút Cập nhật xử lý).
-5. Khi xử lý bảo hành cần thay linh kiện: chọn linh kiện từ kho, hệ thống xuất kho linh kiện bảo hành đúng nguyên tắc.
-
-### Kịch bản 5: Báo cáo tài chính & Khóa kỳ kế toán
-1. Vào mục **Thu chi & Báo cáo** (`/finance`).
-2. Kiểm tra **Sổ quỹ**: Số dư khớp tuyệt đối với thực tế tiền mặt và ngân hàng.
-3. Xem **Báo cáo Lãi/Lỗ (P&L)**: Doanh thu ghi nhận đúng thời điểm giao máy, trừ giá vốn xuất kho và chi phí linh kiện.
-4. Kiểm tra chức năng **Khóa sổ kỳ kế toán**: Kỳ đã khóa ngăn chặn mọi giao dịch hồi tố ngày cũ để bảo vệ số liệu kế toán.
+### Bước 4: Chạy máy chủ Production (phục vụ chung Giao diện `dist/` + API `/api/*`)
+```powershell
+$env:NODE_ENV = "production"
+$env:PORT = "8787"
+$env:DB_PATH = "C:\TKC_Data\tkc_tech.db"
+npm.cmd start
+```
+- Kiểm tra sức khỏe hệ thống: `http://localhost:8787/api/health`
+- Cổng quản trị & khách hàng: `http://localhost:8787`
+- Chính sách bán hàng & bảo hành: `http://localhost:8787/chinh-sach`
+- Khách hàng tra cứu bảo hành / sửa chữa bằng SĐT: `http://localhost:8787/track/warranty` và `http://localhost:8787/track/repair`
 
 ---
 
-## 4. Cấu Trúc Thư Mục Dự Án
+## 2. Sao Lưu Mã Hóa AES-256-GCM, Khôi Phục & Đối Soát (PowerShell)
 
-```text
-├── src/
-│   ├── client/          # Giao diện người dùng React, Tailwind CSS, Lucide icons, Vite
-│   │   ├── pages/       # 11 màn hình nghiệp vụ (Sales, Repairs, Warranties, Finance...)
-│   │   ├── components/  # Modal, Header, Sidebar, PrintInvoice (QR Code thực tế)
-│   │   └── api.ts       # Client API tự động gắn Idempotency-Key chống gửi đúp
-│   ├── server/          # Backend Hono framework (Cloudflare Workers / Node Local)
-│   │   ├── routes/      # Các routes quản trị và public tra cứu SĐT
-│   │   └── services/    # Nghiệp vụ bán hàng nguyên tử, kho NXT, thu chi, bảo hành
-│   └── domain/          # Quy tắc tính tiền VND, chuẩn hóa ngày giờ VN, giá vốn
-├── migrations/          # Tệp SQL migration SQLite (0001, 0002, 0003 hardening)
-├── scripts/             # migrate.ts (bộ bóc tách SQL an toàn), seed.ts (nạp dữ liệu đối soát)
-├── tests/               # 39 file kiểm thử (158 test case đạt 100%)
-└── README.md            # Tài liệu hướng dẫn chi tiết
+```powershell
+# 1. Sao lưu nguyên tử (VACUUM INTO + mã hóa AES-256-GCM + SHA-256)
+$env:BACKUP_KEY = "<KHOA_MA_HOA_SAO_LUU_BI_MAT>"
+npm.cmd run backup -- --db "C:\TKC_Data\tkc_tech.db" --out "C:\TKC_Backups\tkc_backup_$(Get-Date -Format 'yyyyMMdd_HHmm').enc.json"
+
+# 2. Diễn tập khôi phục sang một đường dẫn độc lập (tự động từ chối ghi đè nếu đích đã có dữ liệu)
+npm.cmd run restore -- --in "C:\TKC_Backups\tkc_backup_YYYYMMDD_HHMM.enc.json" --target "C:\TKC_Backups\verify_restored.db"
+
+# 3. Đối soát tự động 14 chỉ mục tài chính, tồn kho, bảo hành và trạng thái ẩn danh PII
+npm.cmd run verify-restore -- --source "C:\TKC_Data\tkc_tech.db" --target "C:\TKC_Backups\verify_restored.db"
+
+Remove-Item Env:BACKUP_KEY -ErrorAction SilentlyContinue
 ```
 
 ---
 
-## 5. Cam Kết Kỹ Thuật
+## 3. Chế Độ Phát Triển & Chế Độ Demo Cô Lập
 
-- **An toàn dữ liệu:** Không xóa hay ghi đè cơ sở dữ liệu hiện có trong thư mục nếu không có yêu cầu.
-- **Tính nguyên tử (ACID):** Mọi giao dịch bán ngay / giao máy / thanh toán tiền / phát hành bảo hành thực hiện trong 1 giao dịch cơ sở dữ liệu duy nhất.
-- **Tiêu chuẩn UI:** Giữ nguyên 100% giao diện tiếng Việt thân thiện, rõ ràng, tối ưu hiển thị cả trên máy tính và điện thoại.
+- **Mở môi trường phát triển sạch (chỉ lắng nghe nội bộ `127.0.0.1`, chặn mọi truy cập tệp DB/backup/env và không tự nạp dữ liệu mẫu):**
+  ```powershell
+  npm.cmd run dev
+  ```
+  Mặc định `dev` và `start` lưu database tại `~/.tkc-tech/data/tkc_tech.db` (hoặc `DB_PATH` chỉ định — luôn tách khỏi thư mục mã nguồn) và **giữ nguyên trạng thái sạch** kể cả khi database trống hoặc chưa có admin.
+
+- **Chỉ nạp dữ liệu mẫu khi chủ động chọn chế độ Demo vào file `*demo*.db` riêng:**
+  ```powershell
+  npm.cmd run seed -- --demo --db "$HOME\.tkc-tech\data\tkc_tech_demo.db"
+  $env:TKC_DEMO_MODE = "true"
+  $env:DB_PATH = "$HOME\.tkc-tech\data\tkc_tech_demo.db"
+  npm.cmd run dev
+  ```
+
+- **Chạy kiểm thử tự động toàn hệ thống (`55` tệp test / `229` ca kiểm thử):**
+  ```powershell
+  npm.cmd test
+  ```
+
+---
+
+## 4. Cấu Trúc Thư Mục Chính
+
+```text
+├── src/
+│   ├── client/          # React 19, Tailwind CSS v4, đa ngôn ngữ VI/EN/繁體, phân trang 10 mục/trang
+│   ├── server/          # Hono async AppDatabase (Cloudflare D1 + node:sqlite local, cookie HttpOnly + CSRF)
+│   ├── worker/          # Entry point Cloudflare Workers (Static Assets dist/ + /api/* D1 backend)
+│   └── domain/          # Quy tắc tiền tệ VND, chuẩn hóa ngày giờ Asia/Ho_Chi_Minh, giá vốn
+├── migrations/          # 0001..0008 SQLite schema local & cấu hình nền cửa hàng sạch
+├── migrations_d1/       # 0001_tkc_clean.sql + 0002_worker_d1_runtime.sql dành riêng cho Cloudflare D1
+├── scripts/             # migrate, init_admins, d1_init_admins, backup, restore, verify_restore, d1_restore_verify, drill_setup, seed (--demo)
+├── docs/                # Sổ quyết định, sổ làm việc, quy trình sao lưu khôi phục, biên bản nghiệm thu
+└── tests/               # 55 tệp kiểm thử đơn vị, tích hợp, bảo mật, Cloudflare D1 và giao diện (229 ca kiểm thử)
+```

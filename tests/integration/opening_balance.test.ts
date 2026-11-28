@@ -70,7 +70,7 @@ describe('Phase 2: Opening Balance Import & Duplicate Detection (KT03, NT02)', (
     expect(res.voucherId).toBeDefined();
 
     // Verify stock
-    const partBalance = invService.getPartStockBalance(1);
+    const partBalance = await invService.getPartStockBalance(1);
     expect(partBalance.totalQty).toBe(20);
     expect(partBalance.totalCost).toBe(5000000);
 
@@ -92,7 +92,7 @@ describe('Phase 2: Opening Balance Import & Duplicate Detection (KT03, NT02)', (
     await expect(invService.recordOpeningBalance(openingData)).rejects.toThrow('DUPLICATE_OPENING_BATCH');
 
     // Verify stock did NOT double
-    const partBalanceAfter = invService.getPartStockBalance(1);
+    const partBalanceAfter = await invService.getPartStockBalance(1);
     expect(partBalanceAfter.totalQty).toBe(20); // Still 20, not 40!
   });
 });

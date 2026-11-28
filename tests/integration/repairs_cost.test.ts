@@ -98,7 +98,7 @@ describe('Phase 4: Failed Repairs, Unused Parts & Consumed Costs (TH14, TH15, KT
     });
 
     // Stock for Cáp test: 5 - 2 + 1 = 4
-    expect(invService.getPartStockBalance(1).totalQty).toBe(4);
+    expect((await invService.getPartStockBalance(1)).totalQty).toBe(4);
 
     // 5. Board damaged beyond repair: Cancel repair, collect agreed check fee 50.000 VND
     await repairService.cancelRepair({

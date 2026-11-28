@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import {
   Phone,
-  Wrench,
   AlertCircle,
   CheckCircle2,
   QrCode,
-  Smartphone,
   Calendar,
   Clock,
   ChevronRight,
@@ -14,6 +12,11 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { formatVietnamDate } from '../../domain/dates';
+import { AppleModelThumb } from '../components/AppleModelThumb';
+import { ThemeLangSwitcher } from '../components/ThemeLangSwitcher';
+import { PaginationBar } from '../components/PaginationBar';
+import { TravertineHeroHeader } from '../components/TravertineHeroHeader';
+import { usePreferences } from '../i18n/preferences';
 
 interface RepairTicketItem {
   ticket_code: string;
@@ -29,9 +32,11 @@ interface RepairTicketItem {
 
 interface PublicRepairTrackPageProps {
   onNavigate?: (screenId: string) => void;
+  isAdminViewing?: boolean;
 }
 
-export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ onNavigate }) => {
+export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ onNavigate, isAdminViewing = false }) => {
+  const { tr } = usePreferences();
   // Method: 'PHONE' (default) or 'TOKEN' (supplementary)
   const [lookupMethod, setLookupMethod] = useState<'PHONE' | 'TOKEN'>('PHONE');
 
@@ -51,8 +56,19 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
   const [error, setError] = useState<string | null>(null);
   const [searchedPhone, setSearchedPhone] = useState<string | null>(null);
   const [tickets, setTickets] = useState<RepairTicketItem[]>([]);
+  const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
   const [selectedTicketCode, setSelectedTicketCode] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [storePhone, setStorePhone] = useState('');
+
+  React.useEffect(() => {
+    fetch('/api/public/store-info')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.store?.phone) setStorePhone(d.store.phone);
+      })
+      .catch(() => {});
+  }, []);
 
   // Auto-trigger token lookup if URL contained token
   React.useEffect(() => {
@@ -99,6 +115,7 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
 
       setSearchedPhone(null);
       setTickets([singleTicket]);
+      setMeta({ page: 1, totalPages: 1, total: 1 });
       setSelectedTicketCode(singleTicket.ticket_code);
       setHasSearched(true);
     } catch (err: any) {
@@ -108,23 +125,20 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
     }
   };
 
-  // Handle Lookup by Phone Number via POST
-  const handlePhoneSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = phoneInput.trim();
-    if (!clean) return;
-
+  const fetchPhonePage = async (clean: string, targetPage = 1) => {
     setLoading(true);
     setError(null);
-    setTickets([]);
-    setSelectedTicketCode(null);
-    setHasSearched(false);
+    if (targetPage === 1) {
+      setTickets([]);
+      setSelectedTicketCode(null);
+      setHasSearched(false);
+    }
 
     try {
       const res = await fetch('/api/public/repair/phone', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: clean }),
+        body: JSON.stringify({ phone: clean, page: targetPage, limit: 10 }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -135,6 +149,11 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
       setSearchedPhone(data.phone_searched || clean);
       const ticketList: RepairTicketItem[] = data.tickets || [];
       setTickets(ticketList);
+      setMeta({
+        page: data.page || targetPage,
+        totalPages: data.totalPages || 1,
+        total: data.total ?? ticketList.length,
+      });
       if (ticketList.length > 0) {
         setSelectedTicketCode(ticketList[0].ticket_code);
       }
@@ -144,6 +163,14 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
     } finally {
       setLoading(false);
     }
+  };
+
+  // Handle Lookup by Phone Number via POST
+  const handlePhoneSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = phoneInput.trim();
+    if (!clean) return;
+    await fetchPhonePage(clean, 1);
   };
 
   // Handle Supplementary Lookup by Secret Token / QR code
@@ -185,6 +212,7 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
 
       setSearchedPhone(null);
       setTickets([singleTicket]);
+      setMeta({ page: 1, totalPages: 1, total: 1 });
       setSelectedTicketCode(singleTicket.ticket_code);
       setHasSearched(true);
     } catch (err: any) {
@@ -214,64 +242,77 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
   };
 
   return (
-    <div className="max-w-3xl mx-auto py-8 px-4 sm:px-6">
-      {/* Title Header */}
-      <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#065f46] text-white shadow-md mb-3">
-          <Wrench className="w-8 h-8" />
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-          Theo Dõi Tiến Độ Sửa Chữa
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-lg mx-auto">
-          Nhập số điện thoại khi gửi máy để xem tình trạng kiểm tra, sửa chữa và ngày hẹn trả máy tại TKC Tech.
-        </p>
+    <div className="min-h-screen tkc-bg-travertine">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
+        <TravertineHeroHeader
+          topRight={
+            <>
+              {isAdminViewing && onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('repairs')}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#2c1a0e] text-[#faf4eb] hover:bg-[#3d2817] transition cursor-pointer shadow-xs"
+                >
+                  {tr('Quay về quản trị', 'Back to Admin', '返回管理後台')}
+                </button>
+              )}
+              <ThemeLangSwitcher compact />
+            </>
+          }
+          title={tr('Theo Dõi Tiến Độ Sửa Chữa', 'Repair Progress Tracking', '手機維修進度查詢')}
+          subtitle={tr(
+            'Nhập số điện thoại khi gửi máy để xem tình trạng kiểm tra, sửa chữa và ngày hẹn trả máy tại TKC Tech.',
+            'Enter the phone number left at intake to view inspection status, repair progress, and estimated pickup date.',
+            '輸入送修時登記之電話號碼，即可查看檢測進度、維修狀態與預計交機日期。'
+          )}
+          actions={
+            <div className="inline-flex flex-wrap gap-1 bg-white/75 backdrop-blur-md border border-[#d9c7af]/80 p-1 rounded-xl text-xs font-semibold shadow-2xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setLookupMethod('PHONE');
+                  setError(null);
+                  setHasSearched(false);
+                }}
+                className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center ${
+                  lookupMethod === 'PHONE'
+                    ? 'bg-[#2c1a0e] text-white font-bold shadow-xs'
+                    : 'text-[#3d2817] hover:bg-white/80'
+                }`}
+              >
+                <Phone className="w-3.5 h-3.5 mr-1.5" />
+                {tr('Tra cứu bằng Số điện thoại', 'By Phone Number', '依電話號碼查詢')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLookupMethod('TOKEN');
+                  setError(null);
+                  setHasSearched(false);
+                }}
+                className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center ${
+                  lookupMethod === 'TOKEN'
+                    ? 'bg-[#2c1a0e] text-white font-bold shadow-xs'
+                    : 'text-[#3d2817] hover:bg-white/80'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5 mr-1.5" />
+                {tr('Mã QR / Mã tra cứu (Bổ sung)', 'QR / Tracking Code', 'QR 碼／維修單查詢碼')}
+              </button>
+            </div>
+          }
+        />
 
-        {/* Lookup Method Switcher */}
-        <div className="inline-flex bg-slate-200/70 p-1 rounded-xl mt-5 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => {
-              setLookupMethod('PHONE');
-              setError(null);
-              setHasSearched(false);
-            }}
-            className={`px-4 py-1.5 rounded-lg transition cursor-pointer flex items-center ${
-              lookupMethod === 'PHONE'
-                ? 'bg-white text-emerald-800 font-bold shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Phone className="w-3.5 h-3.5 mr-1.5" />
-            Tra cứu bằng Số điện thoại
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLookupMethod('TOKEN');
-              setError(null);
-              setHasSearched(false);
-            }}
-            className={`px-4 py-1.5 rounded-lg transition cursor-pointer flex items-center ${
-              lookupMethod === 'TOKEN'
-                ? 'bg-white text-emerald-800 font-bold shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <QrCode className="w-3.5 h-3.5 mr-1.5" />
-            Mã QR / Mã tra cứu (Bổ sung)
-          </button>
-        </div>
-      </div>
-
-      {/* Main Search Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6 mb-6">
+        {/* Focused Search & Results Column */}
+        <div className="max-w-3xl mx-auto">
+          {/* Main Search Card */}
+          <div className="tkc-surface-card rounded-2xl p-5 sm:p-6 mb-6">
         {lookupMethod === 'PHONE' ? (
           // Form 1: Phone Search (Primary)
           <form onSubmit={handlePhoneSearch} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
-                Nhập số điện thoại của bạn
+                {tr('Nhập số điện thoại của bạn', 'Enter your phone number', '請輸入您的電話號碼')}
               </label>
               <div className="relative">
                 <Phone className="absolute left-3.5 top-3.5 w-5 h-5 text-slate-400 pointer-events-none" />
@@ -279,7 +320,7 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
                   type="tel"
                   value={phoneInput}
                   onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="Nhập số điện thoại của bạn (ví dụ: 0901234567)"
+                  placeholder={tr('Nhập số điện thoại của bạn', 'Enter your phone number', '請輸入您的電話號碼')}
                   required
                   autoFocus
                   className="w-full pl-11 pr-4 py-3 bg-slate-50/50 hover:bg-white focus:bg-white border border-slate-300 rounded-xl text-sm sm:text-base font-semibold shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition"
@@ -289,14 +330,20 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <p className="text-[11px] text-slate-400 font-medium leading-relaxed">
-                * Tra cứu tiến độ thời gian thực. Thông tin cá nhân và chi tiết nội bộ được bảo vệ nghiêm ngặt.
+                {tr(
+                  '* Tra cứu tiến độ thời gian thực. Thông tin cá nhân và chi tiết nội bộ được bảo vệ nghiêm ngặt.',
+                  '* Real-time progress lookup. Personal details and internal notes are strictly protected.',
+                  '* 即時查詢維修進度，個人資訊與內部備註均受嚴格保護。'
+                )}
               </p>
               <button
                 type="submit"
                 disabled={loading || !phoneInput.trim()}
-                className="px-6 py-2.5 bg-[#065f46] hover:bg-[#047857] disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center shrink-0"
+                className="px-6 py-2.5 bg-[#0071e3] hover:bg-[#0077ed] disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center shrink-0"
               >
-                {loading ? 'Đang kiểm tra...' : 'Theo dõi sửa chữa'}
+                {loading
+                  ? tr('Đang kiểm tra...', 'Checking...', '查詢中...')
+                  : tr('Theo dõi sửa chữa', 'Track Repair', '查詢維修進度')}
               </button>
             </div>
           </form>
@@ -313,7 +360,7 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
                   type="text"
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
-                  placeholder="Ví dụ: SC-2026-0001 hoặc mã token bí mật..."
+                  placeholder={tr('Nhập mã phiếu sửa chữa hoặc mã tra cứu...', 'Enter repair ticket code or tracking token...', '請輸入維修單號或查詢碼...')}
                   required
                   autoFocus
                   className="w-full pl-11 pr-4 py-3 bg-slate-50/50 hover:bg-white focus:bg-white border border-slate-300 rounded-xl text-sm sm:text-base font-mono font-semibold shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition"
@@ -325,7 +372,7 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
               <button
                 type="submit"
                 disabled={loading || !tokenInput.trim()}
-                className="px-6 py-2.5 bg-[#065f46] hover:bg-[#047857] disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center"
+                className="px-6 py-2.5 bg-[#0071e3] hover:bg-[#0077ed] disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center"
               >
                 {loading ? 'Đang kiểm tra...' : 'Tra cứu mã'}
               </button>
@@ -336,9 +383,24 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
 
       {/* Error Notice */}
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start space-x-3 mb-6 animate-in fade-in">
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600" />
-          <div className="text-xs sm:text-sm font-medium leading-relaxed">{error}</div>
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center justify-between gap-3 mb-6 animate-in fade-in">
+          <div className="flex items-start space-x-3">
+            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600" />
+            <div className="text-xs sm:text-sm font-medium leading-relaxed">{error}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (lookupMethod === 'PHONE' && phoneInput.trim()) {
+                void fetchPhonePage(phoneInput.trim(), meta.page || 1);
+              } else if (lookupMethod === 'TOKEN' && tokenInput.trim()) {
+                void handleTokenSearchWithVal(tokenInput.trim());
+              }
+            }}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -346,12 +408,12 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
       {hasSearched && (
         <div className="space-y-5 animate-in fade-in">
           {/* Header */}
-          <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+          <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
             <div>
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
                 {tickets.length > 0 ? (
                   <>
-                    Tìm thấy <span className="text-emerald-700">{tickets.length}</span> phiếu sửa chữa
+                    Tìm thấy <span className="text-blue-600">{meta.total || tickets.length}</span> phiếu sửa chữa
                     {searchedPhone ? ` cho số ${searchedPhone}` : ''}
                   </>
                 ) : (
@@ -363,7 +425,7 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
               </p>
             </div>
             {tickets.length > 0 && (
-              <span className="text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full">
+              <span className="text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1 rounded-full">
                 Xác thực hệ thống
               </span>
             )}
@@ -382,8 +444,14 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
                 Vui lòng kiểm tra lại số điện thoại quý khách đã để lại khi gửi máy tại quầy tiếp nhận. Nếu vừa gửi máy, vui lòng chờ ít phút để kỹ thuật viên nhập phiếu vào hệ thống.
               </p>
               <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-center text-xs text-slate-600">
-                <span>Hotline hỗ trợ kỹ thuật TKC Tech: </span>
-                <span className="font-bold text-emerald-800 ml-1">0900.000.000</span>
+                {storePhone ? (
+                  <>
+                    <span>Hotline hỗ trợ kỹ thuật TKC Tech: </span>
+                    <span className="font-bold text-emerald-800 ml-1">{storePhone}</span>
+                  </>
+                ) : (
+                  <span>Cần hỗ trợ? Vui lòng liên hệ số điện thoại hoặc Zalo in trên phiếu tiếp nhận.</span>
+                )}
               </div>
             </div>
           ) : (
@@ -409,20 +477,23 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
                               : 'bg-white border-slate-200 hover:bg-slate-50'
                           }`}
                         >
-                          <div className="overflow-hidden pr-2">
-                            <div className="flex items-center space-x-2">
-                              <span className="font-mono font-bold text-xs text-emerald-800">
-                                {t.ticket_code}
-                              </span>
-                              {t.is_in_progress && (
-                                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">
-                                  Đang xử lý
+                          <div className="flex items-center gap-2.5 overflow-hidden pr-2">
+                            <AppleModelThumb model={t.device || 'iPhone'} size="sm" />
+                            <div className="overflow-hidden">
+                              <div className="flex items-center space-x-2">
+                                <span className="font-mono font-bold text-xs text-emerald-800">
+                                  {t.ticket_code}
                                 </span>
-                              )}
+                                {t.is_in_progress && (
+                                  <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">
+                                    Đang xử lý
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-bold text-xs text-slate-900 truncate mt-0.5">
+                                {t.device}
+                              </p>
                             </div>
-                            <p className="font-bold text-xs text-slate-900 truncate mt-0.5">
-                              {t.device}
-                            </p>
                           </div>
                           <ChevronRight
                             className={`w-4 h-4 shrink-0 ${
@@ -455,8 +526,8 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
 
                   {/* Device & Dates Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-                    <div className="flex items-start space-x-2.5">
-                      <Smartphone className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                    <div className="flex items-center space-x-3">
+                      <AppleModelThumb model={selectedTicket.device || 'iPhone'} size="md" />
                       <div>
                         <span className="text-slate-400 font-medium block">Thiết bị</span>
                         <strong className="text-slate-900 font-bold text-sm">
@@ -559,34 +630,48 @@ export const PublicRepairTrackPage: React.FC<PublicRepairTrackPageProps> = ({ on
                   </div>
                 </div>
               )}
+
+              {lookupMethod === 'PHONE' && (
+                <PaginationBar
+                  page={meta.page}
+                  totalPages={meta.totalPages}
+                  total={meta.total}
+                  pageSize={10}
+                  currentCount={tickets.length}
+                  className="rounded-2xl border border-slate-200/90 bg-white shadow-xs"
+                  onPageChange={(nextPage) => void fetchPhonePage(phoneInput.trim(), nextPage)}
+                />
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* Customer Portal Footer */}
-      <footer className="mt-12 pt-6 border-t border-slate-200/80 text-center text-xs text-slate-500 space-y-3">
-        <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium">
-          <button
-            type="button"
-            onClick={() => onNavigate ? onNavigate('chinh-sach') : (window.location.href = '/chinh-sach')}
-            className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
-          >
-            Chính sách bán hàng & bảo hành
-          </button>
-          <span className="text-slate-300">•</span>
-          <button
-            type="button"
-            onClick={() => onNavigate ? onNavigate('track-warranty') : (window.location.href = '/track')}
-            className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
-          >
-            Tra cứu bảo hành điện tử
-          </button>
+        {/* Customer Portal Footer */}
+        <footer className="mt-12 pt-6 border-t border-slate-200/80 text-center text-xs text-slate-500 space-y-3">
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => onNavigate ? onNavigate('chinh-sach') : (window.location.href = '/chinh-sach')}
+              className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
+            >
+              {tr('Chính sách bán hàng & bảo hành', 'Sales & Warranty Policy', '購機與保固條款')}
+            </button>
+            <span className="text-slate-300">•</span>
+            <button
+              type="button"
+              onClick={() => onNavigate ? onNavigate('track-warranty') : (window.location.href = '/bao-hanh')}
+              className="text-slate-600 hover:text-blue-600 transition underline underline-offset-4 cursor-pointer"
+            >
+              {tr('Tra cứu bảo hành điện tử', 'Electronic Warranty Lookup', '電子保固查詢')}
+            </button>
+          </div>
+          <p className="text-[11px] text-[#6b5340]">
+            © {new Date().getFullYear()} TKC Tech • {tr('Cửa hàng điện thoại & Dịch vụ sửa chữa uy tín', 'Trusted Mobile Store & Repair Service', '值得信賴的手機專賣與維修門市')}
+          </p>
+        </footer>
         </div>
-        <p className="text-[11px] text-slate-400">
-          © {new Date().getFullYear()} TKC Tech • Cửa hàng điện thoại & Dịch vụ sửa chữa uy tín
-        </p>
-      </footer>
+      </div>
     </div>
   );
 };

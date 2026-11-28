@@ -2,14 +2,21 @@ import React, { useState, useEffect } from 'react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { MobileNav } from './components/MobileNav';
-import { PrintInvoice } from './components/PrintInvoice';
-import { setToken, clearAuth, getCurrentUser, getToken, authApi } from './api';
+import { setCsrfToken, clearAuth, getCurrentUser, getToken, authApi } from './api';
 
-// Screens
-import { PublicWarrantyTrackPage } from './pages/PublicWarrantyTrackPage';
-import { PublicRepairTrackPage } from './pages/PublicRepairTrackPage';
-import { PublicPolicyPage } from './pages/PublicPolicyPage';
-import { LoginPage } from './pages/LoginPage';
+// Screens (all lazy-loaded into isolated Vite chunks for minimal initial JS payload)
+const PublicWarrantyTrackPage = React.lazy(() =>
+  import('./pages/PublicWarrantyTrackPage').then((module) => ({ default: module.PublicWarrantyTrackPage }))
+);
+const PublicRepairTrackPage = React.lazy(() =>
+  import('./pages/PublicRepairTrackPage').then((module) => ({ default: module.PublicRepairTrackPage }))
+);
+const PublicPolicyPage = React.lazy(() =>
+  import('./pages/PublicPolicyPage').then((module) => ({ default: module.PublicPolicyPage }))
+);
+const LoginPage = React.lazy(() =>
+  import('./pages/LoginPage').then((module) => ({ default: module.LoginPage }))
+);
 const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(module => ({ default: module.DashboardPage })));
 const BackupRecoveryPage = React.lazy(() => import('./pages/BackupRecoveryPage').then(module => ({ default: module.BackupRecoveryPage })));
 const InventoryPage = React.lazy(() => import('./pages/InventoryPage').then(module => ({ default: module.InventoryPage })));
@@ -26,48 +33,70 @@ export interface UserSession {
   full_name: string;
 }
 
+function resolvePublicScreenFromPath(pathname: string): 'chinh-sach' | 'track-repair' | 'track-warranty' | null {
+  const path = pathname.toLowerCase();
+  if (path === '/chinh-sach' || path.startsWith('/chinh-sach/')) return 'chinh-sach';
+  if (path === '/sua-chua' || path.startsWith('/sua-chua/') || path.startsWith('/track/repair')) return 'track-repair';
+  if (
+    path === '/bao-hanh' ||
+    path.startsWith('/bao-hanh/') ||
+    path === '/tra-cuu-bao-hanh' ||
+    path.startsWith('/tra-cuu-bao-hanh/') ||
+    path === '/track' ||
+    path.startsWith('/track/')
+  ) {
+    return 'track-warranty';
+  }
+  return null;
+}
+
 export const App: React.FC = () => {
-  // Auth State — never defaults to a fake admin or bundled session token (F01)
+  // Auth State — uses HttpOnly SameSite=Strict cookie + in-memory CSRF token (never stores raw session token in localStorage)
   const [currentUser, setCurrentUser] = useState<UserSession | null>(() => {
-    const token = getToken();
-    return token ? getCurrentUser() : null;
+    return getCurrentUser();
   });
 
-  const [, setAuthToken] = useState<string | null>(() => getToken());
-
-  // Navigation State — unauthenticated users land on login (or public tracking if path matches)
+  // Navigation State — unauthenticated users land on login (or dedicated public customer portal if path matches)
   const [activeScreen, setActiveScreen] = useState<string>(() => {
-    const path = window.location.pathname;
-    if (path === '/chinh-sach' || path.startsWith('/chinh-sach')) return 'chinh-sach';
-    if (path.startsWith('/track/repair')) return 'track-repair';
-    if (path.startsWith('/track')) return 'track-warranty';
-    return getToken() ? 'warranties' : 'login';
+    const publicScreen = resolvePublicScreenFromPath(window.location.pathname);
+    if (publicScreen) return publicScreen;
+    return getCurrentUser() || getToken() ? 'warranties' : 'login';
   });
 
-  // Verify stored session with backend on app startup
+  // Verify HttpOnly cookie session with backend on app startup
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      setCurrentUser(null);
+    // Scrub any legacy session token left in localStorage from older builds
+    try {
+      localStorage.removeItem('tkc_token');
+    } catch {
+      // Ignore
+    }
+
+    const isPublicPath = resolvePublicScreenFromPath(window.location.pathname) !== null;
+    if (isPublicPath && !getCurrentUser()) {
       return;
     }
+
     let cancelled = false;
     authApi
       .me()
       .then((res) => {
         if (cancelled) return;
         if (res.user) {
+          setCsrfToken(res.csrfToken || null);
           setCurrentUser(res.user);
           localStorage.setItem('tkc_user', JSON.stringify(res.user));
+          setActiveScreen((prev) => (prev === 'login' ? 'warranties' : prev));
         }
       })
       .catch(() => {
         if (cancelled) return;
         clearAuth();
         setCurrentUser(null);
-        setAuthToken(null);
         setActiveScreen((prev) =>
-          prev === 'track-warranty' || prev === 'track-repair' ? prev : 'login'
+          prev === 'track-warranty' || prev === 'track-repair' || prev === 'chinh-sach'
+            ? prev
+            : 'login'
         );
       });
     return () => {
@@ -87,14 +116,13 @@ export const App: React.FC = () => {
 
     const handlePopState = () => {
       const path = window.location.pathname;
-      if (path === '/chinh-sach' || path.startsWith('/chinh-sach')) {
-        setActiveScreen('chinh-sach');
-      } else if (path.startsWith('/track/repair')) {
-        setActiveScreen('track-repair');
-      } else if (path.startsWith('/track')) {
-        setActiveScreen('track-warranty');
+      const publicScreen = resolvePublicScreenFromPath(path);
+      if (publicScreen) {
+        setActiveScreen(publicScreen);
       } else if (path === '/login') {
         setActiveScreen('login');
+      } else {
+        setActiveScreen(getCurrentUser() ? 'dashboard' : 'login');
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -106,14 +134,23 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Print Invoice Modal State
-  const [printOrder, setPrintOrder] = useState<any | null>(null);
+  useEffect(() => {
+    if (activeScreen === 'track-warranty') {
+      document.title = 'Tra cứu bảo hành — TKC Tech';
+    } else if (activeScreen === 'track-repair') {
+      document.title = 'Theo dõi sửa chữa — TKC Tech';
+    } else if (activeScreen === 'chinh-sach') {
+      document.title = 'Chính sách bán hàng & bảo hành — TKC Tech';
+    } else {
+      document.title = 'TKC Tech - Điện thoại • Sửa chữa • Bảo hành';
+    }
+  }, [activeScreen]);
 
-  const handleLoginSuccess = (user: UserSession, token: string) => {
+  const handleLoginSuccess = (user: UserSession, csrfToken: string) => {
+    setCsrfToken(csrfToken || null);
     setCurrentUser(user);
-    setAuthToken(token);
+    localStorage.removeItem('tkc_token');
     localStorage.setItem('tkc_user', JSON.stringify(user));
-    setToken(token);
     setActiveScreen('warranties');
   };
 
@@ -124,7 +161,6 @@ export const App: React.FC = () => {
       // Clear local session even if server is unreachable
     }
     setCurrentUser(null);
-    setAuthToken(null);
     clearAuth();
     setActiveScreen('login');
   };
@@ -150,9 +186,11 @@ export const App: React.FC = () => {
     if (screenId === 'chinh-sach') {
       window.history.pushState({}, '', '/chinh-sach');
     } else if (screenId === 'track-warranty') {
-      window.history.pushState({}, '', '/track');
+      window.history.pushState({}, '', '/bao-hanh');
     } else if (screenId === 'track-repair') {
       window.history.pushState({}, '', '/track/repair');
+    } else if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
     }
     setActiveScreen(screenId);
   };
@@ -194,9 +232,9 @@ export const App: React.FC = () => {
   const renderScreen = () => {
     switch (activeScreen) {
       case 'track-warranty':
-        return <PublicWarrantyTrackPage />;
+        return <PublicWarrantyTrackPage onNavigate={handleSelectScreen} />;
       case 'track-repair':
-        return <PublicRepairTrackPage />;
+        return <PublicRepairTrackPage onNavigate={handleSelectScreen} />;
       case 'login':
         return (
           <LoginPage
@@ -238,37 +276,65 @@ export const App: React.FC = () => {
   if (!currentUser) {
     if (activeScreen === 'chinh-sach') {
       return (
-        <div className="min-h-screen bg-[#FAF5EF]">
-          <PublicPolicyPage onNavigate={handleSelectScreen} />
+        <div className="min-h-screen tkc-bg-travertine">
+          <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+            <PublicPolicyPage onNavigate={handleSelectScreen} />
+          </React.Suspense>
         </div>
       );
     }
     if (activeScreen === 'track-warranty') {
       return (
-        <div className="min-h-screen bg-[#f0f2f5]">
-          <PublicWarrantyTrackPage onNavigate={handleSelectScreen} />
+        <div className="min-h-screen tkc-bg-travertine">
+          <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+            <PublicWarrantyTrackPage onNavigate={handleSelectScreen} />
+          </React.Suspense>
         </div>
       );
     }
     if (activeScreen === 'track-repair') {
       return (
-        <div className="min-h-screen bg-[#f0f2f5]">
-          <PublicRepairTrackPage onNavigate={handleSelectScreen} />
+        <div className="min-h-screen tkc-bg-travertine">
+          <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+            <PublicRepairTrackPage onNavigate={handleSelectScreen} />
+          </React.Suspense>
         </div>
       );
     }
     return (
-      <LoginPage
-        onLoginSuccess={(user, token) => handleLoginSuccess(user, token)}
-      />
+      <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+        <LoginPage
+          onLoginSuccess={(user, token) => handleLoginSuccess(user, token)}
+        />
+      </React.Suspense>
     );
   }
 
-  // Standalone customer policy view (also clean view if admin visits directly)
+  // Standalone customer views (always clean standalone layout, even if admin previews directly)
   if (activeScreen === 'chinh-sach') {
     return (
-      <div className="min-h-screen bg-[#FAF5EF]">
-        <PublicPolicyPage onNavigate={handleSelectScreen} isAdminViewing={true} />
+      <div className="min-h-screen tkc-bg-travertine">
+        <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+          <PublicPolicyPage onNavigate={handleSelectScreen} isAdminViewing={true} />
+        </React.Suspense>
+      </div>
+    );
+  }
+  if (activeScreen === 'track-warranty') {
+    return (
+      <div className="min-h-screen tkc-bg-travertine">
+        <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+          <PublicWarrantyTrackPage onNavigate={handleSelectScreen} isAdminViewing={true} />
+        </React.Suspense>
+      </div>
+    );
+  }
+  if (activeScreen === 'track-repair') {
+    return (
+      <div className="min-h-screen tkc-bg-travertine">
+        <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+          <PublicRepairTrackPage onNavigate={handleSelectScreen} isAdminViewing={true} />
+        </React.Suspense>
       </div>
     );
   }
@@ -276,14 +342,16 @@ export const App: React.FC = () => {
   // If authenticated user deliberately visits 'login', show standalone LoginPage
   if (activeScreen === 'login') {
     return (
-      <LoginPage
-        onLoginSuccess={(user, token) => handleLoginSuccess(user, token)}
-      />
+      <React.Suspense fallback={<p className="p-6 text-sm text-slate-500" role="status">Đang tải…</p>}>
+        <LoginPage
+          onLoginSuccess={(user, token) => handleLoginSuccess(user, token)}
+        />
+      </React.Suspense>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#f0f2f5] flex text-slate-800 font-sans antialiased selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen bg-[#f4ebdd] flex text-slate-800 font-sans antialiased selection:bg-blue-600 selection:text-white">
       {/* Offline Warning Banner */}
       {isOffline && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-amber-500 text-slate-900 px-4 py-1.5 text-xs font-bold text-center flex items-center justify-center space-x-2 shadow">
@@ -300,8 +368,8 @@ export const App: React.FC = () => {
         onLogout={handleLogout}
       />
 
-      {/* Main Right Area: Top Navbar + Page Content */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+      {/* Main Right Content Area: Top Navbar + Page Content with Full-Width Travertine Background */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen tkc-bg-travertine">
         <Navbar
           currentUser={currentUser}
           onLogout={handleLogout}
@@ -321,14 +389,6 @@ export const App: React.FC = () => {
         onSelectScreen={handleSelectScreen}
         isAdmin={true}
       />
-
-      {/* Printable Invoice Modal (if active) */}
-      {printOrder && (
-        <PrintInvoice
-          order={printOrder}
-          onClose={() => setPrintOrder(null)}
-        />
-      )}
     </div>
   );
 };

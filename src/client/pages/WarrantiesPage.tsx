@@ -17,6 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { warrantyApi, inventoryApi } from '../api';
+import { AppleModelThumb } from '../components/AppleModelThumb';
+import { PaginationBar } from '../components/PaginationBar';
 
 interface WarrantyTicket {
   id?: number;
@@ -46,8 +48,9 @@ export const WarrantiesPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'PROCESSING' | 'ENTITLEMENTS' | 'HISTORY'>('PROCESSING');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [selectedTicketCode, setSelectedTicketCode] = useState('BH-0086');
+  const [selectedTicketCode, setSelectedTicketCode] = useState('');
   const [page, setPage] = useState(1);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Modals & form state
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -59,12 +62,47 @@ export const WarrantiesPage: React.FC = () => {
   const [newFault, setNewFault] = useState('');
   const [newContactPhone, setNewContactPhone] = useState('');
   const [selectedPartId, setSelectedPartId] = useState<number | null>(null);
-  const [resolutionNotes, setResolutionNotes] = useState('Đã kiểm tra và xử lý thay thế hoàn tất.');
+  const [resolutionNotes, setResolutionNotes] = useState('');
   const [updateResolutionType, setUpdateResolutionType] = useState<'PART' | 'NOTE'>('NOTE');
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [tickets, setTickets] = useState<WarrantyTicket[]>([]);
+  const [tableMeta, setTableMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [warrantyStats, setWarrantyStats] = useState({
+    activeEntitlements: 0,
+    processingCount: 0,
+    waitingCustomerCount: 0,
+    expiringSoonCount: 0,
+  });
+
+  const mapEntitlementToTicket = (e: any): WarrantyTicket => {
+    const imei = e.device_imei || e.imei || '';
+    const imeiLast4 = imei.length >= 4 ? imei.slice(-4) : imei ? imei : '-';
+    const statusText: WarrantyTicket['status'] = e.is_valid ? 'Đang xử lý' : 'Chờ trả khách';
+    return {
+      id: e.id,
+      code: e.entitlement_code,
+      model: `${e.device_brand || ''} ${e.device_model || 'Điện thoại'}`.trim(),
+      color: e.device_color || 'Tiêu chuẩn',
+      storage: e.device_capacity || 'Tiêu chuẩn',
+      imeiLast4,
+      customerName: e.customer_name || 'Khách hàng',
+      customerPhone: e.customer_phone,
+      category: e.component_name || 'Thân máy',
+      receivedDate: e.start_date || '',
+      status: statusText,
+      statusCode: 'PROCESSING',
+      warrantyUntil: e.current_end_date || '',
+      faultDescription: e.status_label || 'Quyền bảo hành đã kích hoạt',
+      phoneColor: 'bg-gradient-to-b from-[#3B2D4A] to-[#241A30]',
+      timeline: [
+        { title: 'Kích hoạt bảo hành', time: e.start_date || '', completed: true },
+        { title: e.status_label || 'Còn hiệu lực', completed: Boolean(e.is_valid), current: true },
+        { title: `Hết hạn: ${e.current_end_date || '-'}`, completed: !e.is_valid },
+      ],
+    };
+  };
 
   const mapClaimToTicket = (c: any): WarrantyTicket => {
     let statusText: WarrantyTicket['status'] = 'Đang xử lý';
@@ -108,45 +146,103 @@ export const WarrantiesPage: React.FC = () => {
     };
   };
 
-  const loadData = async () => {
+  const mapStatusFilterToCode = (label: string): string | undefined => {
+    if (label === 'Đang xử lý') return 'PROCESSING';
+    if (label === 'Chờ linh kiện') return 'WAITING_PARTS';
+    if (label === 'Chờ trả khách') return 'WAITING_CUSTOMER';
+    if (label === 'Đang kiểm tra') return 'CHECKING';
+    return undefined;
+  };
+
+  const loadDropdownOptions = async () => {
+    const [entRes, itemsRes] = await Promise.all([
+      warrantyApi.getEntitlements({ page: 1, limit: 200 }),
+      inventoryApi.getItems({ page: 1, limit: 200 }),
+    ]);
+    if (entRes?.entitlements) {
+      setEntitlements(entRes.entitlements);
+      if (entRes.entitlements.length > 0) {
+        setSelectedEntitlementId((prev) => prev || entRes.entitlements[0].id);
+      }
+    }
+    if (itemsRes?.items) {
+      setItems(itemsRes.items);
+      if (itemsRes.items.length > 0) {
+        setSelectedPartId((prev) => prev || itemsRes.items[0].id);
+      }
+    }
+  };
+
+  const loadPaginatedTable = async (targetPage = page) => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const claimsRes = await warrantyApi.getClaims();
-      const claims = claimsRes?.claims || [];
-      const mapped = claims.map(mapClaimToTicket);
-      setTickets(mapped);
-      if (mapped.length > 0) {
-        if (!mapped.some((t: WarrantyTicket) => t.code === selectedTicketCode)) {
+      if (activeTab === 'ENTITLEMENTS') {
+        const entRes = await warrantyApi.getEntitlements({
+          page: targetPage,
+          limit: 10,
+          search: searchQuery.trim() || undefined,
+        });
+        const mapped = (entRes?.entitlements || []).map(mapEntitlementToTicket);
+        setTickets(mapped);
+        setTableMeta({
+          page: entRes?.page || targetPage,
+          totalPages: entRes?.totalPages || 1,
+          total: entRes?.total ?? mapped.length,
+        });
+        if (mapped.length > 0 && !mapped.some((t: WarrantyTicket) => t.code === selectedTicketCode)) {
           setSelectedTicketCode(mapped[0].code);
+        } else if (mapped.length === 0) {
+          setSelectedTicketCode('');
         }
       } else {
-        setSelectedTicketCode('');
-      }
-
-      const entRes = await warrantyApi.getEntitlements();
-      if (entRes?.entitlements) {
-        setEntitlements(entRes.entitlements);
-        if (entRes.entitlements.length > 0) {
-          setSelectedEntitlementId((prev) => prev || entRes.entitlements[0].id);
+        const claimsRes = await warrantyApi.getClaims({
+          page: targetPage,
+          limit: 10,
+          search: searchQuery.trim() || undefined,
+          status: mapStatusFilterToCode(statusFilter),
+          tab: activeTab,
+        });
+        const claims = claimsRes?.claims || [];
+        const mapped = claims.map(mapClaimToTicket);
+        setTickets(mapped);
+        setTableMeta({
+          page: claimsRes?.page || targetPage,
+          totalPages: claimsRes?.totalPages || 1,
+          total: claimsRes?.total ?? mapped.length,
+        });
+        if (claimsRes?.summary) {
+          setWarrantyStats({
+            activeEntitlements: claimsRes.summary.activeEntitlements ?? 0,
+            processingCount: claimsRes.summary.processingCount ?? 0,
+            waitingCustomerCount: claimsRes.summary.waitingCustomerCount ?? 0,
+            expiringSoonCount: claimsRes.summary.expiringSoonCount ?? 0,
+          });
+        }
+        if (mapped.length > 0 && !mapped.some((t: WarrantyTicket) => t.code === selectedTicketCode)) {
+          setSelectedTicketCode(mapped[0].code);
+        } else if (mapped.length === 0) {
+          setSelectedTicketCode('');
         }
       }
-      const itemsRes = await inventoryApi.getItems();
-      if (itemsRes?.items) {
-        setItems(itemsRes.items);
-        if (itemsRes.items.length > 0) {
-          setSelectedPartId((prev) => prev || itemsRes.items[0].id);
-        }
-      }
-    } catch (err) {
-      console.warn('API warranty fetch notice:', err);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Không thể tải dữ liệu bảo hành. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
   };
 
+  const loadData = async () => {
+    await Promise.all([loadPaginatedTable(page), loadDropdownOptions()]);
+  };
+
   useEffect(() => {
-    loadData();
+    void loadDropdownOptions().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    void loadPaginatedTable(page);
+  }, [page, activeTab, searchQuery, statusFilter]);
 
   const handleCreateClaim = async () => {
     if (submitting) return;
@@ -185,16 +281,17 @@ export const WarrantiesPage: React.FC = () => {
       }
 
       setSubmitting(true);
+      const finalResolution = resolutionNotes.trim() || 'Đã kiểm tra và xử lý thay thế hoàn tất.';
       if (updateResolutionType === 'PART' && selectedPartId) {
         await warrantyApi.resolvePart(selectedTicket.id, {
           item_id: selectedPartId,
           quantity: 1,
-          resolution_notes: resolutionNotes,
+          resolution_notes: finalResolution,
         });
         setModalSuccessMsg(`Đã xuất linh kiện thay thế và hoàn tất xử lý cho ${selectedTicket.code}.`);
       } else {
         await warrantyApi.updateClaim(selectedTicket.id, {
-          notes: resolutionNotes,
+          notes: finalResolution,
           status: 'PROCESSING',
         });
         setModalSuccessMsg(`Đã lưu ghi chú xử lý nội bộ cho phiếu ${selectedTicket.code}.`);
@@ -214,30 +311,10 @@ export const WarrantiesPage: React.FC = () => {
   // Selected ticket
   const selectedTicket = tickets.find((t) => t.code === selectedTicketCode) || tickets[0];
 
-  // Helper render phone thumbnail
-  const renderPhoneThumbnail = (t: WarrantyTicket, size: 'small' | 'large' = 'small') => {
-    const isSmall = size === 'small';
-    return (
-      <div
-        className={`${
-          isSmall ? 'w-8 h-10' : 'w-10 h-14'
-        } ${t.phoneColor} rounded-md shadow-xs p-0.5 flex flex-col justify-between shrink-0 border border-slate-300/40 relative overflow-hidden`}
-      >
-        {/* Screen notch / Dynamic island */}
-        <div className="w-full flex justify-center pt-0.5">
-          <div className={`${isSmall ? 'w-2.5 h-0.5' : 'w-4 h-1'} bg-black/60 rounded-full`} />
-        </div>
-        {/* Subtle screen reflection */}
-        <div className="flex-1 bg-white/10 rounded-xs my-0.5 mx-0.5 flex items-center justify-center">
-          <div className="w-1.5 h-1.5 rounded-full bg-white/20" />
-        </div>
-        {/* Home indicator bar */}
-        <div className="w-full flex justify-center pb-0.5">
-          <div className={`${isSmall ? 'w-2 h-0.5' : 'w-3 h-0.5'} bg-white/40 rounded-full`} />
-        </div>
-      </div>
-    );
-  };
+  // Helper render phone thumbnail (exact Apple generation back camera & colorway)
+  const renderPhoneThumbnail = (t: WarrantyTicket, size: 'small' | 'large' = 'small') => (
+    <AppleModelThumb model={t.model} color={t.color} size={size === 'small' ? 'md' : 'lg'} />
+  );
 
   // Status Badge Helper
   const renderStatusBadge = (status: WarrantyTicket['status']) => {
@@ -273,17 +350,8 @@ export const WarrantiesPage: React.FC = () => {
     }
   };
 
-  // Filtered tickets
-  const filteredTickets = tickets.filter((t) => {
-    const matchSearch =
-      t.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.model.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.category.toLowerCase().includes(searchQuery.toLowerCase());
-
-    const matchStatus = statusFilter === 'ALL' || t.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
+  // Rows come directly from backend 10-per-page pagination
+  const filteredTickets = tickets;
 
   return (
     <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
@@ -314,6 +382,21 @@ export const WarrantiesPage: React.FC = () => {
             Xuất báo cáo
           </button>
           <button
+            type="button"
+            onClick={() => {
+              const link = `${window.location.origin}/bao-hanh`;
+              if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(link);
+              }
+              setModalSuccessMsg(`Đã sao chép đường link tra cứu bảo hành cho khách: ${link}`);
+              setTimeout(() => setModalSuccessMsg(null), 4000);
+            }}
+            className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-semibold shadow-xs flex items-center transition cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4 mr-1.5 text-emerald-700" />
+            Link tra cứu khách
+          </button>
+          <button
             onClick={() => setShowCreateModal(true)}
             className="px-4 py-2 bg-[#065f46] hover:bg-[#047857] text-white text-xs font-bold rounded-xl shadow-xs flex items-center transition cursor-pointer"
           >
@@ -330,6 +413,22 @@ export const WarrantiesPage: React.FC = () => {
         </div>
       )}
 
+      {loadError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center justify-between gap-3">
+          <div className="flex items-center">
+            <AlertTriangle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
       {/* 2. 4 Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Còn hiệu lực */}
@@ -341,7 +440,9 @@ export const WarrantiesPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-2xl font-black text-slate-900 tracking-tight">128</div>
+            <div className="text-2xl font-black text-slate-900 tracking-tight">
+              {warrantyStats.activeEntitlements}
+            </div>
             <p className="text-[11px] text-slate-400 font-medium mt-0.5">Bảo hành đang còn thời hạn</p>
           </div>
         </div>
@@ -355,7 +456,9 @@ export const WarrantiesPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-2xl font-black text-slate-900 tracking-tight">12</div>
+            <div className="text-2xl font-black text-slate-900 tracking-tight">
+              {warrantyStats.processingCount}
+            </div>
             <p className="text-[11px] text-slate-400 font-medium mt-0.5">Đang kiểm tra hoặc sửa chữa</p>
           </div>
         </div>
@@ -369,7 +472,9 @@ export const WarrantiesPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-2xl font-black text-slate-900 tracking-tight">4</div>
+            <div className="text-2xl font-black text-slate-900 tracking-tight">
+              {warrantyStats.waitingCustomerCount}
+            </div>
             <p className="text-[11px] text-slate-400 font-medium mt-0.5">Đã xử lý, chờ khách đến nhận</p>
           </div>
         </div>
@@ -383,7 +488,9 @@ export const WarrantiesPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-2xl font-black text-slate-900 tracking-tight">8</div>
+            <div className="text-2xl font-black text-slate-900 tracking-tight">
+              {warrantyStats.expiringSoonCount}
+            </div>
             <p className="text-[11px] text-slate-400 font-medium mt-0.5">Trong 30 ngày tới</p>
           </div>
         </div>
@@ -396,7 +503,10 @@ export const WarrantiesPage: React.FC = () => {
           {/* Tabs */}
           <div className="flex items-center space-x-6 border-b border-slate-100 pb-2">
             <button
-              onClick={() => setActiveTab('PROCESSING')}
+              onClick={() => {
+                setActiveTab('PROCESSING');
+                setPage(1);
+              }}
               className={`flex items-center space-x-2 text-xs font-bold pb-2 -mb-2 transition cursor-pointer ${
                 activeTab === 'PROCESSING'
                   ? 'border-b-2 border-emerald-700 text-emerald-800'
@@ -405,11 +515,14 @@ export const WarrantiesPage: React.FC = () => {
             >
               <span>Đang xử lý</span>
               <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                12
+                {warrantyStats.processingCount}
               </span>
             </button>
             <button
-              onClick={() => setActiveTab('ENTITLEMENTS')}
+              onClick={() => {
+                setActiveTab('ENTITLEMENTS');
+                setPage(1);
+              }}
               className={`text-xs font-semibold pb-2 -mb-2 transition cursor-pointer ${
                 activeTab === 'ENTITLEMENTS'
                   ? 'border-b-2 border-emerald-700 text-emerald-800 font-bold'
@@ -419,7 +532,10 @@ export const WarrantiesPage: React.FC = () => {
               Quyền bảo hành
             </button>
             <button
-              onClick={() => setActiveTab('HISTORY')}
+              onClick={() => {
+                setActiveTab('HISTORY');
+                setPage(1);
+              }}
               className={`text-xs font-semibold pb-2 -mb-2 transition cursor-pointer ${
                 activeTab === 'HISTORY'
                   ? 'border-b-2 border-emerald-700 text-emerald-800 font-bold'
@@ -438,7 +554,10 @@ export const WarrantiesPage: React.FC = () => {
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Tìm mã phiếu, thiết bị, khách hàng"
                 className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:ring-1 focus:ring-emerald-600 outline-none bg-slate-50/50 hover:bg-slate-50"
               />
@@ -448,7 +567,10 @@ export const WarrantiesPage: React.FC = () => {
             <div className="relative">
               <select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="appearance-none bg-slate-50/50 hover:bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 rounded-xl pl-3 pr-8 py-1.5 outline-none cursor-pointer"
               >
                 <option value="ALL">Trạng thái</option>
@@ -464,7 +586,7 @@ export const WarrantiesPage: React.FC = () => {
             <div className="relative">
               <button className="flex items-center bg-slate-50/50 hover:bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 rounded-xl px-3 py-1.5 outline-none cursor-pointer">
                 <Calendar className="w-3.5 h-3.5 text-slate-400 mr-2" />
-                <span>Tháng 11, 2026</span>
+                <span>{`Tháng ${new Date().getMonth() + 1}, ${new Date().getFullYear()}`}</span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 ml-2" />
               </button>
             </div>
@@ -498,7 +620,7 @@ export const WarrantiesPage: React.FC = () => {
                 ) : filteredTickets.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-xs text-slate-500 font-medium">
-                      Chưa có phiếu bảo hành nào trong hệ thống.
+                      Chưa có dữ liệu bảo hành nào trong hệ thống.
                     </td>
                   </tr>
                 ) : (
@@ -560,58 +682,27 @@ export const WarrantiesPage: React.FC = () => {
           </div>
 
           {/* Pagination Footer */}
-          <div className="flex flex-col sm:flex-row items-center justify-between pt-3 border-t border-slate-100 gap-2">
-            <span className="text-xs text-slate-500 font-medium">
-              Hiển thị 1–6 trong 12 phiếu
-            </span>
-            <div className="flex items-center space-x-1">
-              <button
-                disabled={page === 1}
-                onClick={() => setPage(1)}
-                className="w-7 h-7 flex items-center justify-center text-xs font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-              >
-                &lt;
-              </button>
-              <button
-                onClick={() => setPage(1)}
-                className={`w-7 h-7 flex items-center justify-center text-xs font-bold rounded-lg cursor-pointer ${
-                  page === 1
-                    ? 'bg-[#065f46] text-white'
-                    : 'border border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                1
-              </button>
-              <button
-                onClick={() => setPage(2)}
-                className={`w-7 h-7 flex items-center justify-center text-xs font-bold rounded-lg cursor-pointer ${
-                  page === 2
-                    ? 'bg-[#065f46] text-white'
-                    : 'border border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                2
-              </button>
-              <button
-                disabled={page === 2}
-                onClick={() => setPage(2)}
-                className="w-7 h-7 flex items-center justify-center text-xs font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-              >
-                &gt;
-              </button>
-            </div>
-          </div>
+          <PaginationBar
+            page={tableMeta.page}
+            totalPages={tableMeta.totalPages}
+            total={tableMeta.total}
+            pageSize={10}
+            currentCount={filteredTickets.length}
+            className="rounded-xl border border-slate-100"
+            onPageChange={setPage}
+          />
 
-          {/* Bottom Alert Banner: 8 bảo hành sắp hết hạn */}
+          {/* Bottom Alert Banner */}
           <div className="bg-[#FFF8F3] border border-[#FDE3CF] rounded-xl p-3 flex items-center justify-between">
             <div className="flex items-center space-x-2 text-xs font-bold text-orange-950">
               <Calendar className="w-4 h-4 text-orange-600" />
-              <span>8 bảo hành sắp hết hạn</span>
+              <span>{warrantyStats.expiringSoonCount} bảo hành sắp hết hạn</span>
             </div>
             <button
               onClick={() => {
+                setActiveTab('ENTITLEMENTS');
                 setStatusFilter('ALL');
-                setSearchQuery('hết hạn');
+                setPage(1);
               }}
               className="text-xs font-bold text-orange-800 hover:text-orange-950 flex items-center transition cursor-pointer"
             >
@@ -621,7 +712,7 @@ export const WarrantiesPage: React.FC = () => {
 
           {/* Subtext footer */}
           <p className="text-[11px] text-slate-400 font-medium pt-1">
-            TKC Tech • Dữ liệu minh họa
+            TKC Tech • Quản lý bảo hành điện tử
           </p>
         </div>
 

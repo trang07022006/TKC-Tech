@@ -1,4 +1,5 @@
 import React from 'react';
+import { usePreferences } from '../i18n/preferences';
 import {
   LayoutGrid,
   ShoppingCart,
@@ -28,6 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentUser,
   onLogout,
 }) => {
+  const { t, tr } = usePreferences();
   // Primary Store Navigation — 100% focused on TKC Tech store operations
   const storeNavItems = [
     { id: 'dashboard', label: 'Tổng quan', icon: LayoutGrid },
@@ -48,7 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside className="hidden md:flex flex-col w-64 bg-white border-r border-slate-200/80 min-h-screen p-5 shrink-0 justify-between select-none transition-all">
+    <aside className="hidden md:flex flex-col w-64 bg-white/85 backdrop-blur-xl border-r border-slate-200/70 min-h-screen p-5 shrink-0 justify-between select-none transition-all">
       {/* Top Section: Brand & Nav items */}
       <div className="space-y-6">
         {/* Brand Header with 3D Cube Icon */}
@@ -63,7 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="text-base font-bold text-slate-900 tracking-tight leading-tight">
               TKC tech
             </span>
-            <span className="text-[10px] text-slate-400 font-medium">Cửa hàng điện thoại</span>
+            <span className="text-[10px] text-slate-400 font-medium">{t('Cửa hàng điện thoại')}</span>
           </div>
         </div>
 
@@ -87,7 +89,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     isActive ? 'text-slate-950 stroke-[2.5]' : 'text-slate-500'
                   }`}
                 />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{t(item.label)}</span>
                 {/* Blue Dot Indicator on right edge for active item */}
                 {isActive && (
                   <span className="w-1.5 h-1.5 rounded-full bg-[#0071e3] ml-auto shrink-0 animate-pulse" />
@@ -100,7 +102,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Customer Portal (Tra cứu SĐT khách hàng) */}
         <div className="pt-3 border-t border-slate-100">
           <div className="px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Cổng Khách Hàng
+            {t('Cổng Khách Hàng')}
           </div>
           <div className="mt-1 space-y-1">
             {publicMenuItems.map((p) => {
@@ -115,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="truncate">{p.label}</span>
+                  <span className="truncate">{t(p.label)}</span>
                   <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 </button>
               );
@@ -140,14 +142,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <p className="text-xs font-semibold text-slate-900 truncate">
                   {currentUser.full_name || currentUser.username}
                 </p>
-                <p className="text-[10px] text-slate-400">Quản trị viên ({currentUser.username})</p>
+                <p className="text-[10px] text-slate-400">{tr('Quản trị viên', 'Admin', '管理員')} ({currentUser.username})</p>
               </div>
             </div>
             {onLogout && (
               <button
                 onClick={onLogout}
                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
-                title="Đăng xuất"
+                title={t('Đăng xuất')}
               >
                 <LogOut className="w-4 h-4" />
               </button>

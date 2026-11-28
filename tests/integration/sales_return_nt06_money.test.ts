@@ -34,7 +34,7 @@ describe('Giai đoạn 4: Sales Return (NT06), Reversible Money & Inventory, Mul
 
     // Seed Cash and Bank accounts: Cash 25M, Bank 85M
     db.getRawDb().exec(`
-      INSERT INTO cash_accounts (id, account_code, account_name, account_type, current_balance)
+      INSERT OR REPLACE INTO cash_accounts (id, account_code, account_name, account_type, current_balance)
       VALUES 
         (1, 'TIEN_MAT', 'Quỹ Tiền Mặt Tại Quầy', 'CASH', 25000000),
         (2, 'NGAN_HANG_VCB', 'Tài Khoản Ngân Hàng Vietcombank', 'BANK', 85000000);
@@ -97,7 +97,7 @@ describe('Giai đoạn 4: Sales Return (NT06), Reversible Money & Inventory, Mul
     expect(cashAfterSale.current_balance).toBe(45000000);
 
     // P&L: Revenue 20M, Gross profit 4M
-    const pnlAfterSale = reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
+    const pnlAfterSale = await reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
     expect(pnlAfterSale.netRevenue).toBe(20000000);
     expect(pnlAfterSale.grossProfit).toBe(4000000);
 
@@ -139,7 +139,7 @@ describe('Giai đoạn 4: Sales Return (NT06), Reversible Money & Inventory, Mul
     expect(cashAfterReturn.current_balance).toBe(25000000);
 
     // P&L: Fully reversed (0 revenue, 0 gross profit)
-    const pnlAfterReturn = reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
+    const pnlAfterReturn = await reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
     expect(pnlAfterReturn.netRevenue).toBe(0);
     expect(pnlAfterReturn.grossProfit).toBe(0);
 

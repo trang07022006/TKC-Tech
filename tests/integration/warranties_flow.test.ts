@@ -107,7 +107,7 @@ describe('Phase 5: Warranty Rights, Free Claims & Device Replacement (NT13, NT14
     });
 
     // Invariant: Pin stock decreased by 1
-    expect(invService.getPartStockBalance(1).totalQty).toBe(4);
+    expect((await invService.getPartStockBalance(1)).totalQty).toBe(4);
 
     // Invariant: Claim is COMPLETED with resolution_cost = 200.000 VND
     const claimRow = db.prepare('SELECT status, resolution_cost, resolution_type FROM warranty_claims WHERE id = ?')

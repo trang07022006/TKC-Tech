@@ -9,6 +9,7 @@ export interface AdminUser {
   password_hash: string;
   full_name: string;
   status: UserStatus;
+  credential_version?: number;
   created_at: string;
   updated_at: string;
 }
@@ -17,6 +18,7 @@ export interface AdminSession {
   id: number;
   token_hash: string;
   user_id: number;
+  credential_version?: number;
   expires_at: string;
   revoked_at?: string | null;
   ip_address?: string | null;

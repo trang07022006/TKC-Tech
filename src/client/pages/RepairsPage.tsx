@@ -1,10 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { Wrench, Plus, Copy, Check, MessageSquare, Package, CheckCircle2, X, AlertCircle, Clock } from 'lucide-react';
 import { formatVND } from '../../domain/money';
+import { AppleModelThumb } from '../components/AppleModelThumb';
+import { PaginationBar } from '../components/PaginationBar';
 import { repairApi, inventoryApi, partnersApi } from '../api';
 
 export const RepairsPage: React.FC = () => {
   const [tickets, setTickets] = useState<any[]>([]);
+  const [ticketsPage, setTicketsPage] = useState(1);
+  const [ticketsMeta, setTicketsMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [repairsSummary, setRepairsSummary] = useState({
+    totalTickets: 0,
+    activeRepairs: 0,
+    waitingAction: 0,
+    deliveredCount: 0,
+  });
   const [loading, setLoading] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
 
@@ -21,11 +31,11 @@ export const RepairsPage: React.FC = () => {
   const [partsList, setPartsList] = useState<any[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null);
   const [newBrand, setNewBrand] = useState('Apple');
-  const [newModel, setNewModel] = useState('iPhone 12 Pro');
+  const [newModel, setNewModel] = useState('');
   const [newImei, setNewImei] = useState('');
-  const [newCondition, setNewCondition] = useState('Trầy viền nhẹ, màn hình chưa nứt');
-  const [newFault, setNewFault] = useState('Hỏng loa trong và pin chai');
-  const [newPromiseDate, setNewPromiseDate] = useState('2026-11-20');
+  const [newCondition, setNewCondition] = useState('');
+  const [newFault, setNewFault] = useState('');
+  const [newPromiseDate, setNewPromiseDate] = useState('');
   const [contactPhone, setContactPhone] = useState('');
 
   // Parts Issue State
@@ -33,45 +43,77 @@ export const RepairsPage: React.FC = () => {
   const [partQty, setPartQty] = useState<number | ''>(1);
 
   // Deliver State
-  const [deliverFinalAmount, setDeliverFinalAmount] = useState<number | ''>(550000);
+  const [deliverFinalAmount, setDeliverFinalAmount] = useState<number | ''>('');
   const [deliverPaymentMethod, setDeliverPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
 
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadTicketsPage = async (targetPage = ticketsPage) => {
+    const ticketsRes = await repairApi.getTickets({ page: targetPage, limit: 10 });
+    if (ticketsRes.tickets) {
+      setTickets(ticketsRes.tickets);
+      setTicketsMeta({
+        page: ticketsRes.page || targetPage,
+        totalPages: ticketsRes.totalPages || 1,
+        total: ticketsRes.total ?? ticketsRes.tickets.length,
+      });
+      if (ticketsRes.summary) {
+        setRepairsSummary({
+          totalTickets: ticketsRes.summary.totalTickets ?? ticketsRes.total ?? 0,
+          activeRepairs: ticketsRes.summary.activeRepairs ?? 0,
+          waitingAction: ticketsRes.summary.waitingAction ?? 0,
+          deliveredCount: ticketsRes.summary.deliveredCount ?? 0,
+        });
+      }
+    }
+  };
+
+  const loadDropdownOptions = async () => {
+    const [partnersRes, itemsRes] = await Promise.all([
+      partnersApi.getPartners({ is_customer: 1, limit: 200 }),
+      inventoryApi.getItems({ page: 1, limit: 200 }),
+    ]);
+
+    if (partnersRes.partners) {
+      setCustomers(partnersRes.partners);
+      if (partnersRes.partners.length > 0) {
+        setSelectedCustomerId((prev) => prev || partnersRes.partners[0].id);
+      }
+    }
+
+    if (itemsRes.items) {
+      setPartsList(itemsRes.items);
+      if (itemsRes.items.length > 0) {
+        setSelectedPartId((prev) => prev || itemsRes.items[0].id);
+      }
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const ticketsRes = await repairApi.getTickets();
-      if (ticketsRes.tickets) {
-        setTickets(ticketsRes.tickets);
-      }
-
-      const partnersRes = await partnersApi.getPartners({ is_customer: 1 });
-      if (partnersRes.partners) {
-        setCustomers(partnersRes.partners);
-        if (partnersRes.partners.length > 0) {
-          setSelectedCustomerId(partnersRes.partners[0].id);
-        }
-      }
-
-      const itemsRes = await inventoryApi.getItems();
-      if (itemsRes.items) {
-        setPartsList(itemsRes.items);
-        if (itemsRes.items.length > 0) {
-          setSelectedPartId(itemsRes.items[0].id);
-        }
-      }
+      await Promise.all([loadTicketsPage(ticketsPage), loadDropdownOptions()]);
     } catch (err: any) {
-      console.warn('API error in RepairsPage:', err);
+      setLoadError(err?.message || 'Không thể tải danh sách phiếu sửa chữa. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadDropdownOptions().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    setLoadError(null);
+    loadTicketsPage(ticketsPage)
+      .catch((err: any) => setLoadError(err?.message || 'Không thể tải danh sách phiếu sửa chữa. Vui lòng thử lại.'))
+      .finally(() => setLoading(false));
+  }, [ticketsPage]);
 
   const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,8 +127,8 @@ export const RepairsPage: React.FC = () => {
         brand: newBrand,
         model_name: newModel,
         imei: newImei || undefined,
-        physical_condition: newCondition,
-        reported_fault: newFault,
+        physical_condition: newCondition.trim() || 'Trầy viền nhẹ, màn hình chưa nứt',
+        reported_fault: newFault.trim() || 'Cần kiểm tra máy',
         estimated_completion_date: newPromiseDate,
       });
 
@@ -162,6 +204,22 @@ export const RepairsPage: React.FC = () => {
         </div>
       )}
 
+      {loadError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center">
+            <AlertCircle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
@@ -193,7 +251,7 @@ export const RepairsPage: React.FC = () => {
             <Wrench className="w-4 h-4 text-indigo-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {tickets.length} máy
+            {repairsSummary.totalTickets || ticketsMeta.total} máy
           </div>
           <p className="text-[11px] text-slate-400 font-medium mt-1">Tài sản khách giữ hộ</p>
         </div>
@@ -204,7 +262,7 @@ export const RepairsPage: React.FC = () => {
             <Clock className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {tickets.filter((t) => ['REPAIRING', 'IN_PROGRESS', 'CHECKING'].includes(t.status)).length || 3} máy
+            {repairsSummary.activeRepairs} máy
           </div>
           <p className="text-[11px] text-blue-600 font-semibold mt-1">Đang xử lý kỹ thuật</p>
         </div>
@@ -215,7 +273,7 @@ export const RepairsPage: React.FC = () => {
             <AlertCircle className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {tickets.filter((t) => ['WAITING_QUOTE_APPROVAL', 'WAITING_CUSTOMER_PICKUP'].includes(t.status)).length || 2} máy
+            {repairsSummary.waitingAction} máy
           </div>
           <p className="text-[11px] text-amber-600 font-semibold mt-1">Liên hệ Zalo khách</p>
         </div>
@@ -226,7 +284,7 @@ export const RepairsPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 tracking-tight">
-            {tickets.filter((t) => t.status === 'DELIVERED').length || 3} máy
+            {repairsSummary.deliveredCount} máy
           </div>
           <p className="text-[11px] text-emerald-600 font-semibold mt-1">Đã thu phí & kích hoạt BH</p>
         </div>
@@ -257,7 +315,7 @@ export const RepairsPage: React.FC = () => {
               ) : tickets.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-xs text-slate-500 font-medium">
-                    Chưa có phiếu sửa chữa nào trong hệ thống.
+                    Chưa có dữ liệu phiếu sửa chữa nào trong hệ thống.
                   </td>
                 </tr>
               ) : (
@@ -269,8 +327,16 @@ export const RepairsPage: React.FC = () => {
                       <div className="text-xs text-slate-500 font-mono">{t.contact_phone || t.customer_phone || '-'}</div>
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800">
-                      {t.device_brand || t.brand} {t.device_model || t.model_name}
-                      {t.imei && <span className="block text-[11px] font-mono text-slate-400">IMEI: {t.imei}</span>}
+                      <div className="flex items-center gap-2.5">
+                        <AppleModelThumb
+                          model={`${t.device_brand || t.brand || ''} ${t.device_model || t.model_name || ''}`}
+                          size="md"
+                        />
+                        <div>
+                          <div>{t.device_brand || t.brand} {t.device_model || t.model_name}</div>
+                          {t.imei && <span className="block text-[11px] font-mono text-slate-400">IMEI: {t.imei}</span>}
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600 max-w-xs truncate">
                       {t.customer_reported_fault || t.reported_fault}
@@ -328,7 +394,7 @@ export const RepairsPage: React.FC = () => {
                           <button
                             onClick={() => {
                               setDeliverTicket(t);
-                              setDeliverFinalAmount(t.quote_fee || t.agreed_check_fee || 350000);
+                              setDeliverFinalAmount(t.quote_fee || t.agreed_check_fee || '');
                               setShowDeliverModal(true);
                             }}
                             className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold inline-flex items-center shadow-xs cursor-pointer"
@@ -345,15 +411,17 @@ export const RepairsPage: React.FC = () => {
           </table>
         </div>
 
-        {/* Table Footer */}
-        <div className="p-3.5 px-5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-          <span className="font-medium">
-            Hiển thị {tickets.length} phiếu sửa chữa • Soạn mẫu tin Zalo thủ công không tốn phí SMS • Tra cứu bằng SĐT
-          </span>
-          <span className="font-semibold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">
-            Trang 1 / 1
-          </span>
-        </div>
+        <PaginationBar
+          page={ticketsMeta.page}
+          totalPages={ticketsMeta.totalPages}
+          total={ticketsMeta.total}
+          pageSize={10}
+          currentCount={tickets.length}
+          noteVi="Soạn mẫu tin Zalo thủ công không tốn phí SMS • Tra cứu bằng SĐT"
+          noteEn="Zero-cost manual Zalo templates • Phone-based progress lookup"
+          noteZh="免簡訊費手動複製 Zalo 通知範本 • 依電話查詢進度"
+          onPageChange={setTicketsPage}
+        />
       </div>
 
       {/* Modal: Tiếp Nhận Máy Mới */}
@@ -435,6 +503,7 @@ export const RepairsPage: React.FC = () => {
                   type="text"
                   value={newCondition}
                   onChange={(e) => setNewCondition(e.target.value)}
+                  placeholder="Mô tả ngoại quan khi tiếp nhận..."
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-indigo-600"
                 />
               </div>
@@ -445,6 +514,7 @@ export const RepairsPage: React.FC = () => {
                   rows={2}
                   value={newFault}
                   onChange={(e) => setNewFault(e.target.value)}
+                  placeholder="Mô tả lỗi khách hàng báo..."
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-indigo-600"
                 />
               </div>
@@ -603,7 +673,7 @@ export const RepairsPage: React.FC = () => {
                       checked={deliverPaymentMethod === 'BANK_TRANSFER'}
                       onChange={() => setDeliverPaymentMethod('BANK_TRANSFER')}
                     />
-                    <span>Chuyển khoản VCB</span>
+                    <span>Chuyển khoản ngân hàng</span>
                   </label>
                 </div>
               </div>

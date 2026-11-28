@@ -11,9 +11,12 @@ import {
   Smartphone,
   CreditCard,
   Banknote,
-  Zap,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { salesApi, inventoryApi, repairApi, warrantyApi, financeApi } from '../api';
+import { PaginationBar } from '../components/PaginationBar';
+import { TravertineHeroHeader } from '../components/TravertineHeroHeader';
 
 interface DashboardPageProps {
   onNavigate?: (screenId: string) => void;
@@ -22,253 +25,223 @@ interface DashboardPageProps {
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const [selectedTimeRange, setSelectedTimeRange] = useState<'hôm nay' | '7 ngày' | '30 ngày'>('hôm nay');
 
-  // Store Real Metrics
+  // Store Real Metrics (strictly starts from 0 on clean DB)
   const [stats, setStats] = useState({
-    totalSales: 20000000,
-    grossProfit: 4000000,
-    devicesInStock: 8,
-    activeRepairs: 3,
-    activeClaims: 2,
-    cashBalance: 20000000,
-    bankBalance: 15000000,
+    totalSales: 0,
+    grossProfit: 0,
+    devicesInStock: 0,
+    activeRepairs: 0,
+    activeClaims: 0,
+    cashBalance: 0,
+    bankBalance: 0,
   });
+  const [bankLabel, setBankLabel] = useState('Tài khoản ngân hàng');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [recentTransactions, setRecentTransactions] = useState<any[]>([]);
+  const [txPage, setTxPage] = useState(1);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadStoreOverview = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [ordersRes, devicesRes, ticketsRes, claimsRes, accountsRes, pnlRes] = await Promise.all([
+        salesApi.getOrders({ page: 1, limit: 10 }),
+        inventoryApi.getDevices({ status: 'IN_STOCK', page: 1, limit: 10 }),
+        repairApi.getTickets({ page: 1, limit: 10 }),
+        warrantyApi.getClaims({ page: 1, limit: 10 }),
+        financeApi.getAccounts(),
+        financeApi.getPnL(),
+      ]);
 
-    async function loadStoreOverview() {
-      try {
-        // Fetch store real data concurrently
-        const [ordersRes, devicesRes, ticketsRes, claimsRes, accountsRes] = await Promise.allSettled([
-          salesApi.getOrders(),
-          inventoryApi.getDevices({ status: 'IN_STOCK' }),
-          repairApi.getTickets(),
-          warrantyApi.getClaims(),
-          financeApi.getAccounts(),
-        ]);
+      const recentOrders = ordersRes.orders || [];
+      const totalSales =
+        ordersRes.summary?.recognizedRevenue ??
+        recentOrders
+          .filter((o) => ['DELIVERED', 'PAID'].includes(o.status))
+          .reduce((sum, o) => sum + Number(o.final_amount || o.total_amount || 0), 0);
 
-        if (cancelled) return;
+      const grossProfit = Number(pnlRes.pnl?.grossProfit ?? 0);
 
-        let totalSales = 0;
-        let recentOrders: any[] = [];
-        if (ordersRes.status === 'fulfilled' && ordersRes.value.orders) {
-          recentOrders = ordersRes.value.orders;
-          totalSales = recentOrders.reduce((sum, o) => {
-            const amt = Number(o.final_amount || o.total_amount || 0);
-            return sum + amt;
-          }, 0);
-          if (totalSales === 0) totalSales = 20000000;
+      const devicesCount =
+        devicesRes.summary?.inStockStore ??
+        devicesRes.total ??
+        (devicesRes.devices || []).length;
+
+      const recentTickets = ticketsRes.tickets || [];
+      const repairsCount =
+        ticketsRes.summary?.activeRepairs ??
+        recentTickets.filter((t) => t.status !== 'DELIVERED' && t.status !== 'CANCELLED').length;
+
+      const claimsCount =
+        claimsRes.summary?.processingCount ??
+        claimsRes.total ??
+        (claimsRes.claims || []).length;
+
+      let cash = 0;
+      let bank = 0;
+      if (accountsRes.accounts) {
+        const cashAcc = accountsRes.accounts.find(
+          (a: any) => a.account_type === 'CASH' || a.account_code === 'QUY_TM'
+        );
+        const bankAcc = accountsRes.accounts.find(
+          (a: any) => a.account_type === 'BANK' || a.account_code === 'TK_MB' || a.account_code === 'TK_NH'
+        );
+        if (cashAcc) cash = Number(cashAcc.calculated_balance ?? cashAcc.current_balance ?? 0);
+        if (bankAcc) {
+          bank = Number(bankAcc.calculated_balance ?? bankAcc.current_balance ?? 0);
+          if (bankAcc.account_name) setBankLabel(bankAcc.account_name);
         }
+      }
 
-        let devicesCount = 8;
-        if (devicesRes.status === 'fulfilled' && devicesRes.value.devices) {
-          devicesCount = devicesRes.value.devices.length || devicesRes.value.count || 8;
-        }
+      setStats({
+        totalSales,
+        grossProfit,
+        devicesInStock: devicesCount,
+        activeRepairs: repairsCount,
+        activeClaims: claimsCount,
+        cashBalance: cash,
+        bankBalance: bank,
+      });
 
-        let repairsCount = 3;
-        let recentTickets: any[] = [];
-        if (ticketsRes.status === 'fulfilled' && ticketsRes.value.tickets) {
-          recentTickets = ticketsRes.value.tickets;
-          repairsCount = recentTickets.filter(
-            (t) => t.status !== 'DELIVERED' && t.status !== 'CANCELLED'
-          ).length || recentTickets.length;
-        }
-
-        let claimsCount = 2;
-        if (claimsRes.status === 'fulfilled' && claimsRes.value.claims) {
-          claimsCount = claimsRes.value.claims.length || 2;
-        }
-
-        let cash = 20000000;
-        let bank = 15000000;
-        if (accountsRes.status === 'fulfilled' && accountsRes.value.accounts) {
-          const cashAcc = accountsRes.value.accounts.find(
-            (a: any) => a.account_type === 'CASH' || a.account_code === 'QUY_TM'
-          );
-          const bankAcc = accountsRes.value.accounts.find(
-            (a: any) => a.account_type === 'BANK' || a.account_code === 'TK_MB'
-          );
-          if (cashAcc) cash = Number(cashAcc.current_balance || cash);
-          if (bankAcc) bank = Number(bankAcc.current_balance || bank);
-        }
-
-        setStats({
-          totalSales: totalSales || 20000000,
-          grossProfit: Math.round(totalSales * 0.2) || 4000000,
-          devicesInStock: devicesCount,
-          activeRepairs: repairsCount,
-          activeClaims: claimsCount,
-          cashBalance: cash,
-          bankBalance: bank,
+      const transactions: any[] = [];
+      recentOrders.slice(0, 6).forEach((o) => {
+        transactions.push({
+          id: `ord_${o.id}`,
+          code: o.order_code || `DH-${o.id}`,
+          type: 'Bán máy',
+          customer: o.customer_name || 'Khách lẻ',
+          phone: o.customer_phone || '-',
+          amount: Number(o.final_amount || o.total_amount || 0),
+          status:
+            o.status === 'DELIVERED' || o.status === 'PAID'
+              ? 'Đã giao máy'
+              : o.status === 'DEPOSITED'
+                ? 'Đã thu cọc'
+                : o.status === 'RETURNED'
+                  ? 'Đã trả hàng'
+                  : 'Đơn nháp',
+          statusClass:
+            o.status === 'DELIVERED' || o.status === 'PAID'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+              : 'bg-amber-50 text-amber-700 border-amber-200/80',
+          time: o.order_date || '-',
         });
+      });
 
-        // Merge recent transactions for the table
-        const transactions: any[] = [];
-        recentOrders.slice(0, 4).forEach((o) => {
-          transactions.push({
-            id: `ord_${o.id}`,
-            code: o.order_code || `DH-${o.id}`,
-            type: 'Bán máy',
-            customer: o.customer_name || 'Khách lẻ',
-            phone: o.customer_phone || '0901***001',
-            amount: Number(o.final_amount || o.total_amount || 0),
-            status: o.status === 'DELIVERED' ? 'Đã giao máy' : o.status === 'DEPOSITED' ? 'Đã thu cọc' : 'Đơn nháp',
-            statusClass:
-              o.status === 'DELIVERED'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                : 'bg-amber-50 text-amber-700 border-amber-200/80',
-            time: 'Hôm nay',
-          });
-        });
-
-        recentTickets.slice(0, 3).forEach((t) => {
-          transactions.push({
-            id: `rep_${t.id}`,
-            code: t.ticket_code || `SC-${t.id}`,
-            type: 'Sửa chữa',
-            customer: t.customer_name || 'Khách sửa',
-            phone: t.contact_phone || '0908***888',
-            amount: Number(t.collected_fee || t.estimated_fee || 0),
-            status:
-              t.status === 'DELIVERED'
-                ? 'Đã trả máy'
-                : t.status === 'IN_PROGRESS'
+      recentTickets.slice(0, 6).forEach((t) => {
+        transactions.push({
+          id: `rep_${t.id}`,
+          code: t.ticket_code || `SC-${t.id}`,
+          type: 'Sửa chữa',
+          customer: t.contact_name || t.customer_name || 'Khách sửa',
+          phone: t.contact_phone || t.customer_phone || '-',
+          amount: Number(t.collected_fee || t.quote_fee || t.estimated_fee || 0),
+          status:
+            t.status === 'DELIVERED'
+              ? 'Đã trả máy'
+              : t.status === 'REPAIRING' || t.status === 'IN_PROGRESS'
                 ? 'Đang sửa'
                 : 'Tiếp nhận',
-            statusClass:
-              t.status === 'DELIVERED'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                : 'bg-blue-50 text-blue-700 border-blue-200/80',
-            time: 'Hôm nay',
-          });
+          statusClass:
+            t.status === 'DELIVERED'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+              : 'bg-blue-50 text-blue-700 border-blue-200/80',
+          time: t.created_at ? String(t.created_at).slice(0, 10) : '-',
         });
+      });
 
-        if (transactions.length === 0) {
-          transactions.push(
-            {
-              id: 'sample_1',
-              code: 'DH-20261120-001',
-              type: 'Bán máy',
-              customer: 'Anh Tuấn',
-              phone: '0901 234 567',
-              amount: 20000000,
-              status: 'Đã giao máy',
-              statusClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
-              time: '14:30',
-            },
-            {
-              id: 'sample_2',
-              code: 'SC-20261120-002',
-              type: 'Sửa chữa',
-              customer: 'Chị Mai',
-              phone: '0912 345 678',
-              amount: 1500000,
-              status: 'Đang sửa chữa',
-              statusClass: 'bg-blue-50 text-blue-700 border-blue-200/80',
-              time: '11:15',
-            },
-            {
-              id: 'sample_3',
-              code: 'BH-20261120-001',
-              type: 'Bảo hành',
-              customer: 'Anh Minh',
-              phone: '0988 777 666',
-              amount: 0,
-              status: 'Đang kiểm tra',
-              statusClass: 'bg-purple-50 text-purple-700 border-purple-200/80',
-              time: '09:40',
-            }
-          );
-        }
-
-        setRecentTransactions(transactions);
-      } catch (err) {
-        console.warn('Could not fetch all store stats, using fallback defaults', err);
-      }
+      setRecentTransactions(transactions);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Không thể tải số liệu tổng quan cửa hàng. Vui lòng thử lại.');
+    } finally {
+      setLoading(false);
     }
+  };
 
-    loadStoreOverview();
-
-    return () => {
-      cancelled = true;
-    };
+  useEffect(() => {
+    void loadStoreOverview();
   }, []);
 
   const formatVND = (val: number) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
   };
 
+  const totalFunds = Math.max(0, stats.cashBalance + stats.bankBalance);
+  const cashRatio = totalFunds > 0 ? Math.min(1, Math.max(0, stats.cashBalance / totalFunds)) : 0;
+  const bankRatio = totalFunds > 0 ? Math.min(1, Math.max(0, stats.bankBalance / totalFunds)) : 0;
+
   return (
     <div className="space-y-6 flex-1 flex flex-col w-full pb-10">
-      {/* Top Welcome & Store Operations Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-1">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900">
-            Tổng quan Cửa hàng
-          </h1>
-          <p className="text-xs text-slate-500 mt-1 font-normal">
-            Số liệu kinh doanh, hoạt động sửa chữa và tồn quỹ hôm nay tại TKC Tech.
-          </p>
-        </div>
-
-        {/* Time Filter Pills */}
-        <div className="flex items-center space-x-1.5 p-1 bg-white border border-slate-200/80 rounded-full shadow-2xs self-start md:self-auto">
-          {(['hôm nay', '7 ngày', '30 ngày'] as const).map((r) => (
-            <button
-              key={r}
-              onClick={() => setSelectedTimeRange(r)}
-              className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer capitalize ${
-                selectedTimeRange === r
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Sleek Apple-Style Quick Actions Ribbon — Compact & Convenient */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-2.5 px-4 shadow-2xs flex flex-wrap items-center justify-between gap-3 transition-all">
-        <div className="flex items-center space-x-2.5">
-          <div className="w-6 h-6 rounded-lg bg-blue-50 text-[#0071e3] flex items-center justify-center">
-            <Zap className="w-3.5 h-3.5 fill-current" />
+      {loadError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-bold flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center">
+            <AlertCircle className="w-4 h-4 mr-2 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
           </div>
-          <span className="text-xs font-bold text-slate-800">
-            Thao tác nhanh tại quầy:
-          </span>
+          <button
+            type="button"
+            onClick={() => void loadStoreOverview()}
+            className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold inline-flex items-center cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1" /> Thử lại
+          </button>
         </div>
+      )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => onNavigate && onNavigate('sales')}
-            className="px-3.5 py-1.5 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition-all flex items-center cursor-pointer active:scale-95"
-          >
-            <ShoppingCart className="w-3.5 h-3.5 mr-1.5" /> Bán ngay (Giao máy)
-          </button>
-          <button
-            onClick={() => onNavigate && onNavigate('repairs')}
-            className="px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold transition-all flex items-center cursor-pointer active:scale-95"
-          >
-            <Wrench className="w-3.5 h-3.5 mr-1.5 text-amber-500" /> Tiếp nhận sửa chữa
-          </button>
-          <button
-            onClick={() => onNavigate && onNavigate('warranties')}
-            className="px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold transition-all flex items-center cursor-pointer active:scale-95"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-purple-600" /> Tiếp nhận bảo hành
-          </button>
-          <button
-            onClick={() => onNavigate && onNavigate('inventory')}
-            className="px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold transition-all flex items-center cursor-pointer active:scale-95"
-          >
-            <Package className="w-3.5 h-3.5 mr-1.5 text-emerald-600" /> Kiểm kho IMEI
-          </button>
-        </div>
-      </div>
+      {/* Open Travertine Hero Band — iPhone visible on left, TKC Tech & counter actions floating cleanly on right (no giant white box) */}
+      <TravertineHeroHeader
+        compact
+        title="Tổng quan Cửa hàng"
+        subtitle="Kinh doanh, sửa chữa và tồn quỹ hôm nay tại TKC Tech."
+        actions={
+          <div className="space-y-2.5">
+            <div className="inline-flex items-center space-x-1 p-1 bg-white/80 backdrop-blur-md border border-[#d9c7af]/80 rounded-full shadow-2xs">
+              {(['hôm nay', '7 ngày', '30 ngày'] as const).map((r) => (
+                <button
+                  key={r}
+                  onClick={() => setSelectedTimeRange(r)}
+                  className={`px-3 py-1 text-[11px] font-semibold rounded-full transition-all cursor-pointer capitalize ${
+                    selectedTimeRange === r
+                      ? 'bg-[#2c1a0e] text-white shadow-2xs'
+                      : 'text-[#4f3a29] hover:text-[#2c1a0e]'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => onNavigate && onNavigate('sales')}
+                className="px-3.5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-sm transition-all inline-flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <ShoppingCart className="w-3.5 h-3.5 mr-1.5 shrink-0" /> Bán ngay
+              </button>
+              <button
+                onClick={() => onNavigate && onNavigate('repairs')}
+                className="px-3.5 py-2 rounded-xl bg-white/85 backdrop-blur-md hover:bg-white text-slate-800 border border-[#d9c7af]/80 text-xs font-semibold shadow-2xs transition-all inline-flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <Wrench className="w-3.5 h-3.5 mr-1.5 text-amber-600 shrink-0" /> Tiếp nhận sửa
+              </button>
+              <button
+                onClick={() => onNavigate && onNavigate('warranties')}
+                className="px-3.5 py-2 rounded-xl bg-white/85 backdrop-blur-md hover:bg-white text-slate-800 border border-[#d9c7af]/80 text-xs font-semibold shadow-2xs transition-all inline-flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-purple-600 shrink-0" /> Bảo hành
+              </button>
+              <button
+                onClick={() => onNavigate && onNavigate('inventory')}
+                className="px-3.5 py-2 rounded-xl bg-white/85 backdrop-blur-md hover:bg-white text-slate-800 border border-[#d9c7af]/80 text-xs font-semibold shadow-2xs transition-all inline-flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <Package className="w-3.5 h-3.5 mr-1.5 text-emerald-600 shrink-0" /> Kiểm kho IMEI
+              </button>
+            </div>
+          </div>
+        }
+      />
 
       {/* 4 Apple-style Stat KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
@@ -477,30 +450,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             <svg className="w-44 h-44 -rotate-90" viewBox="0 0 100 100">
               {/* Outer Background Track */}
               <circle cx="50" cy="50" r="38" stroke="#f1f5f9" strokeWidth="9" fill="none" />
-              {/* Tiền mặt: 55% */}
-              <circle
-                cx="50"
-                cy="50"
-                r="38"
-                stroke="#0071e3"
-                strokeWidth="9"
-                strokeDasharray="238.76"
-                strokeDashoffset="107.44"
-                strokeLinecap="round"
-                fill="none"
-              />
-              {/* Ngân hàng: 30% */}
-              <circle
-                cx="50"
-                cy="50"
-                r="26"
-                stroke="#10b981"
-                strokeWidth="7"
-                strokeDasharray="163.36"
-                strokeDashoffset="65.34"
-                strokeLinecap="round"
-                fill="none"
-              />
+              {cashRatio > 0 && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="38"
+                  stroke="#0071e3"
+                  strokeWidth="9"
+                  strokeDasharray="238.76"
+                  strokeDashoffset={String(238.76 * (1 - cashRatio))}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              )}
+              <circle cx="50" cy="50" r="26" stroke="#f1f5f9" strokeWidth="7" fill="none" />
+              {bankRatio > 0 && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="26"
+                  stroke="#10b981"
+                  strokeWidth="7"
+                  strokeDasharray="163.36"
+                  strokeDashoffset={String(163.36 * (1 - bankRatio))}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              )}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
               <span className="text-xs text-slate-400 font-medium">Tổng tiền quỹ</span>
@@ -520,7 +496,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             </div>
             <div className="flex items-center justify-between">
               <span className="flex items-center text-slate-600 font-medium">
-                <CreditCard className="w-3.5 h-3.5 mr-2 text-emerald-600" /> Ngân hàng (MB Bank)
+                <CreditCard className="w-3.5 h-3.5 mr-2 text-emerald-600" /> {bankLabel}
               </span>
               <span className="font-semibold text-slate-900">{formatVND(stats.bankBalance)}</span>
             </div>
@@ -562,40 +538,65 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {recentTransactions.map((tx) => (
-                <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3.5 font-mono font-medium text-slate-900">{tx.code}</td>
-                  <td className="py-3.5 text-slate-600 font-medium">
-                    <span className="inline-flex items-center">
-                      {tx.type === 'Bán máy' ? (
-                        <ShoppingCart className="w-3.5 h-3.5 mr-1.5 text-blue-600" />
-                      ) : tx.type === 'Sửa chữa' ? (
-                        <Wrench className="w-3.5 h-3.5 mr-1.5 text-amber-500" />
-                      ) : (
-                        <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-purple-600" />
-                      )}
-                      {tx.type}
-                    </span>
-                  </td>
-                  <td className="py-3.5">
-                    <div className="font-medium text-slate-800">{tx.customer}</div>
-                    <div className="text-[11px] text-slate-400">{tx.phone}</div>
-                  </td>
-                  <td className="py-3.5 text-slate-400">{tx.time}</td>
-                  <td className="py-3.5 text-right font-semibold text-slate-900 font-mono">
-                    {tx.amount > 0 ? formatVND(tx.amount) : 'Bảo hành'}
-                  </td>
-                  <td className="py-3.5 text-right">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${tx.statusClass}`}
-                    >
-                      {tx.status}
-                    </span>
+              {loading && recentTransactions.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-400 font-medium">
+                    Đang tải giao dịch gần nhất...
                   </td>
                 </tr>
-              ))}
+              ) : recentTransactions.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-400 font-medium">
+                    Chưa có dữ liệu giao dịch
+                  </td>
+                </tr>
+              ) : (
+                recentTransactions.slice((txPage - 1) * 10, txPage * 10).map((tx) => (
+                  <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="py-3.5 font-mono font-medium text-slate-900">{tx.code}</td>
+                    <td className="py-3.5 text-slate-600 font-medium">
+                      <span className="inline-flex items-center">
+                        {tx.type === 'Bán máy' ? (
+                          <ShoppingCart className="w-3.5 h-3.5 mr-1.5 text-blue-600" />
+                        ) : tx.type === 'Sửa chữa' ? (
+                          <Wrench className="w-3.5 h-3.5 mr-1.5 text-amber-500" />
+                        ) : (
+                          <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-purple-600" />
+                        )}
+                        {tx.type}
+                      </span>
+                    </td>
+                    <td className="py-3.5">
+                      <div className="font-medium text-slate-800">{tx.customer}</div>
+                      <div className="text-[11px] text-slate-400">{tx.phone}</div>
+                    </td>
+                    <td className="py-3.5 text-slate-400">{tx.time}</td>
+                    <td className="py-3.5 text-right font-semibold text-slate-900 font-mono">
+                      {tx.amount > 0 ? formatVND(tx.amount) : '0 ₫'}
+                    </td>
+                    <td className="py-3.5 text-right">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${tx.statusClass}`}
+                      >
+                        {tx.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
+        </div>
+        <div className="mt-4">
+          <PaginationBar
+            page={txPage}
+            totalPages={Math.max(1, Math.ceil(recentTransactions.length / 10))}
+            total={recentTransactions.length}
+            pageSize={10}
+            currentCount={recentTransactions.slice((txPage - 1) * 10, txPage * 10).length}
+            className="rounded-xl border border-slate-100"
+            onPageChange={setTxPage}
+          />
         </div>
       </div>
     </div>

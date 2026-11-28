@@ -1,37 +1,39 @@
 import { Hono } from 'hono';
-import { D1DatabaseLocal } from '../db/d1_adapter';
+import type { AppDatabase } from '../db/app_database';
+import { ensureRuntimeSchema } from '../db/schema_guard';
+import { getQueryCache } from '../db/query_cache';
+import type { RuntimeEnv } from '../runtime_env';
 import { hashToken } from '../auth/crypto';
 import { getVietnamTodayStr } from '../../domain/dates';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination';
+import { getTrustedClientIp } from '../utils/request_ip';
+import { createSlidingRateLimiter, D1RateLimiter } from '../security';
 
-// In-memory sliding rate limiter per IP to protect against phone enumeration / scraping
-interface RateLimitRecord {
-  count: number;
-  resetAt: number;
-}
-const ipRateLimits = new Map<string, RateLimitRecord>();
+// Legacy in-memory limiter retained for direct unit tests (`checkRateLimit` / `resetRateLimits`)
+const publicRateLimiter = createSlidingRateLimiter({
+  maxAttempts: 10,
+  windowMs: 60 * 1000,
+  maxKeys: 5000,
+});
+const activeLocalDbsForReset = new Set<AppDatabase>();
 
-export function checkRateLimit(ip: string, maxAttempts = 10, windowMs = 60 * 1000): boolean {
-  const now = Date.now();
-  const record = ipRateLimits.get(ip);
-  if (!record || now > record.resetAt) {
-    ipRateLimits.set(ip, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (record.count >= maxAttempts) {
-    return false;
-  }
-  record.count++;
-  return true;
+export function checkRateLimit(key: string, maxAttempts = 10, windowMs = 60 * 1000): boolean {
+  return publicRateLimiter.consume(key, Date.now(), { maxAttempts, windowMs });
 }
 
 export function resetRateLimits() {
-  ipRateLimits.clear();
+  publicRateLimiter.reset();
+  for (const db of activeLocalDbsForReset) {
+    try {
+      if (typeof db.getRawDb === 'function') {
+        db.getRawDb().exec('DELETE FROM rate_limit_buckets');
+      }
+    } catch {
+      activeLocalDbsForReset.delete(db);
+    }
+  }
 }
 
-/**
- * Normalizes phone numbers (strips spaces, dots, dashes, country code +84).
- * Returns clean 10-digit phone starting with 0, or empty string if invalid.
- */
 export function normalizePhone(rawPhone: string): string {
   if (!rawPhone) return '';
   let cleaned = rawPhone.trim().replace(/\s+/g, '').replace(/[\.\-\(\)]/g, '');
@@ -70,7 +72,6 @@ export function getWarrantyStatusInfo(
   let statusLabel = '';
 
   if (status === 'SUSPENDED') {
-    // Suspended during active claim processing: protected for claim handling, NOT active for new independent coverage (F10)
     isValid = false;
     isSuspended = true;
     isClaimProtected = true;
@@ -134,89 +135,161 @@ export function getRepairStatusInfo(status: string) {
   }
 }
 
-export function createPublicRoutes(db: D1DatabaseLocal) {
+export function createPublicRoutes(db: AppDatabase, env?: RuntimeEnv) {
+  ensureRuntimeSchema(db);
+  if (!db.isRemoteD1) {
+    activeLocalDbsForReset.add(db);
+  }
   const router = new Hono();
+  const queryCache = getQueryCache(db);
+  // Distributed D1 rate limiter shared across all Cloudflare Worker isolates
+  const distributedLimiter = new D1RateLimiter(db, {
+    maxAttempts: 10,
+    windowMs: 60 * 1000,
+  });
+
+  const buildPhoneIndexVariants = (cleanedPhone: string): [string, string, string] => [
+    cleanedPhone,
+    `+84${cleanedPhone.slice(1)}`,
+    `84${cleanedPhone.slice(1)}`,
+  ];
+
+  const isPublicLookupQuarantined = async (): Promise<boolean> => {
+    try {
+      const row = await db
+        .prepare('SELECT public_lookup_quarantined FROM store_settings WHERE id = 1')
+        .first<{ public_lookup_quarantined?: number }>();
+      return row?.public_lookup_quarantined === 1;
+    } catch {
+      return false;
+    }
+  };
+
+  // Public store contact/branding info (no bank account or internal secrets exposed)
+  router.get('/store-info', async (c) => {
+    const { value, cached } = await queryCache.getOrComputeAsync(
+      'public:store-info',
+      async () => {
+        const store = await db
+          .prepare('SELECT store_name, tagline, phone, address FROM store_settings WHERE id = 1')
+          .first<{ store_name?: string; tagline?: string; phone?: string; address?: string }>();
+        return {
+          name: store?.store_name || 'TKC Tech',
+          tagline: store?.tagline || 'Điện thoại • Sửa chữa • Bảo hành',
+          phone: store?.phone || '',
+          address: store?.address || '',
+        };
+      },
+      30_000
+    );
+    c.header('X-Cache', cached ? 'HIT' : 'MISS');
+    return c.json({ success: true, store: value });
+  });
 
   // =========================================================================
-  // 1. WARRANTY PHONE LOOKUP (Tra cứu bảo hành bằng SĐT)
+  // 1. WARRANTY PHONE LOOKUP (POST only, distributed D1 rate limiting)
   // =========================================================================
-  const handleWarrantyPhoneLookup = async (c: any, rawPhone: string) => {
-    const ip =
-      c.req.header('cf-connecting-ip') ||
-      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
-      '127.0.0.1';
-
-    // Rate Limiting Check
-    if (!checkRateLimit(ip, 10, 60 * 1000)) {
+  const handleWarrantyPhoneLookup = async (
+    c: any,
+    rawPhone: string,
+    rawPage?: string | number,
+    rawLimit?: string | number
+  ) => {
+    c.header('Cache-Control', 'no-store');
+    if (await isPublicLookupQuarantined()) {
       return c.json(
         {
-          error: 'RATE_LIMIT_EXCEEDED: Quý khách đã tra cứu quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau 1 phút để bảo vệ thông tin.',
+          error:
+            'SERVICE_QUARANTINED: Cổng tra cứu đang tạm khóa để đối soát bảo mật dữ liệu sau phục hồi. Quý khách vui lòng liên hệ trực tiếp cửa hàng.',
+        },
+        503
+      );
+    }
+
+    const ip = getTrustedClientIp(c, env);
+    if (!(await distributedLimiter.consume(`pub:ip:${ip}`, { maxAttempts: 10, windowMs: 60 * 1000 }))) {
+      return c.json(
+        {
+          error:
+            'RATE_LIMIT_EXCEEDED: Quý khách đã tra cứu quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau 1 phút để bảo vệ thông tin.',
         },
         429
       );
     }
 
-    // Validate phone
     const cleanedPhone = normalizePhone(rawPhone);
     if (!cleanedPhone || cleanedPhone.length !== 10 || !cleanedPhone.startsWith('0')) {
       return c.json(
         {
-          error: 'INVALID_PHONE: Số điện thoại không đúng định dạng. Vui lòng nhập số điện thoại gồm 10 chữ số (ví dụ: 0901234567 hoặc +84...).',
+          error:
+            'INVALID_PHONE: Số điện thoại không đúng định dạng. Vui lòng nhập số điện thoại gồm 10 chữ số (ví dụ: 0901234567 hoặc +84...).',
         },
         400
       );
     }
 
-    // Exact phone matching - NO substring or fuzzy LIKE matching!
-    const query = `
-      SELECT DISTINCT
-        w.id,
-        w.entitlement_code,
-        d.brand as device_brand,
-        d.model_name as device_model,
-        d.color as device_color,
-        d.capacity as device_capacity,
-        w.component_name,
-        w.start_date,
-        w.current_end_date,
-        w.status
-      FROM warranty_entitlements w
-      JOIN devices d ON w.device_id = d.id
-      JOIN partners p ON (
-        (w.order_id IS NOT NULL AND p.id = (SELECT partner_id FROM orders WHERE id = w.order_id))
-        OR
-        (w.repair_ticket_id IS NOT NULL AND p.id = (SELECT customer_id FROM repair_tickets WHERE id = w.repair_ticket_id))
-      )
-      WHERE (
-        p.phone = ?
-        OR REPLACE(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '.', ''), '-', ''), '+84', '0') = ?
-        OR (
-          SUBSTR(REPLACE(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '.', ''), '-', ''), '+84', '0'), 1, 2) = '84'
-          AND '0' || SUBSTR(REPLACE(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '.', ''), '-', ''), '+84', '0'), 3) = ?
-        )
-      )
-      AND (p.is_anonymized IS NULL OR p.is_anonymized = 0)
-      ORDER BY w.current_end_date DESC
-    `;
+    if (!(await distributedLimiter.consume(`pub:wphone:${cleanedPhone}`, { maxAttempts: 10, windowMs: 60 * 1000 }))) {
+      return c.json(
+        {
+          error: 'RATE_LIMIT_EXCEEDED: Số điện thoại này đã được tra cứu quá nhiều lần trong 1 phút. Vui lòng thử lại sau.',
+        },
+        429
+      );
+    }
 
-    const results = db.prepare(query).bind(rawPhone.trim(), cleanedPhone, cleanedPhone).all<{
-      id: number;
-      entitlement_code: string;
-      device_brand: string;
-      device_model: string;
-      device_color?: string;
-      device_capacity?: string;
-      component_name: string;
-      start_date: string;
-      current_end_date: string;
-      status: string;
-    }>();
+    const phoneVariants = buildPhoneIndexVariants(cleanedPhone);
+    const matchingPartners = await db
+      .prepare(
+        `SELECT id FROM partners
+         WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(phone, ''), ' ', ''), '.', ''), '-', ''), '(', ''), ')', '') IN (?, ?, ?)
+           AND (is_anonymized IS NULL OR is_anonymized = 0)`
+      )
+      .bind(...phoneVariants)
+      .all<{ id: number }>();
+
+    const partnerIds = (matchingPartners.results || []).map((p) => p.id);
+    let warrantyRows: any[] = [];
+
+    if (partnerIds.length > 0) {
+      const ph = partnerIds.map(() => '?').join(',');
+      const unionQuery = `
+        SELECT
+          w.id, w.entitlement_code,
+          d.brand as device_brand, d.model_name as device_model, d.color as device_color, d.capacity as device_capacity,
+          w.component_name, w.start_date, w.current_end_date, w.status
+        FROM warranty_entitlements w
+        JOIN devices d ON w.device_id = d.id
+        WHERE w.customer_id IN (${ph})
+        UNION
+        SELECT
+          w.id, w.entitlement_code,
+          d.brand as device_brand, d.model_name as device_model, d.color as device_color, d.capacity as device_capacity,
+          w.component_name, w.start_date, w.current_end_date, w.status
+        FROM orders o
+        JOIN warranty_entitlements w ON w.order_id = o.id
+        JOIN devices d ON w.device_id = d.id
+        WHERE o.partner_id IN (${ph})
+        UNION
+        SELECT
+          w.id, w.entitlement_code,
+          d.brand as device_brand, d.model_name as device_model, d.color as device_color, d.capacity as device_capacity,
+          w.component_name, w.start_date, w.current_end_date, w.status
+        FROM repair_tickets t
+        JOIN warranty_entitlements w ON w.repair_ticket_id = t.id
+        JOIN devices d ON w.device_id = d.id
+        WHERE t.customer_id IN (${ph})
+        ORDER BY current_end_date DESC
+      `;
+      const res = await db
+        .prepare(unionQuery)
+        .bind(...partnerIds, ...partnerIds, ...partnerIds)
+        .all<any>();
+      warrantyRows = res.results || [];
+    }
 
     const todayStr = getVietnamTodayStr();
-
-    const whitelistedWarranties = (results.results || []).map((row) => {
+    const allWarranties = warrantyRows.map((row) => {
       const statusInfo = getWarrantyStatusInfo(row.status, row.current_end_date, todayStr, row.start_date);
-
       const deviceLabel = [
         row.device_brand,
         row.device_model,
@@ -241,109 +314,133 @@ export function createPublicRoutes(db: D1DatabaseLocal) {
       };
     });
 
+    const { page, limit } = parsePagination(
+      (k) => (k === 'page' ? rawPage ?? c.req.query('page') : rawLimit ?? c.req.query('limit')),
+      10,
+      50
+    );
+    const meta = buildPaginationMeta(allWarranties.length, page, limit);
+    const startIdx = (meta.page - 1) * limit;
+    const pagedWarranties = allWarranties.slice(startIdx, startIdx + limit);
+
     return c.json({
       success: true,
       phone_searched: maskPhone(cleanedPhone),
-      count: whitelistedWarranties.length,
-      warranties: whitelistedWarranties,
+      count: pagedWarranties.length,
+      ...meta,
+      warranties: pagedWarranties,
     });
   };
 
-  // GET /api/public/warranty/phone?phone=0901234567
-  router.get('/warranty/phone', async (c) => {
-    const rawPhone = c.req.query('phone') || '';
-    return handleWarrantyPhoneLookup(c, rawPhone);
+  router.get('/warranty/phone', (c) => {
+    c.header('Allow', 'POST');
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      {
+        error:
+          'METHOD_NOT_ALLOWED: Không hỗ trợ truyền số điện thoại trên URL (GET). Vui lòng gửi POST JSON tới /api/public/warranty/phone.',
+        status: 405,
+      },
+      405
+    );
   });
 
-  // POST /api/public/warranty/phone
   router.post('/warranty/phone', async (c) => {
     try {
       const body = await c.req.json();
-      return handleWarrantyPhoneLookup(c, body?.phone || '');
+      return handleWarrantyPhoneLookup(c, body?.phone || '', body?.page, body?.limit);
     } catch {
       return c.json({ error: 'INVALID_REQUEST: Dữ liệu gửi lên không đúng định dạng JSON' }, 400);
     }
   });
 
   // =========================================================================
-  // 2. REPAIR PHONE LOOKUP (Theo dõi tiến độ sửa chữa bằng SĐT)
+  // 2. REPAIR PHONE LOOKUP (POST only, distributed D1 rate limiting)
   // =========================================================================
-  const handleRepairPhoneLookup = async (c: any, rawPhone: string) => {
-    const ip =
-      c.req.header('cf-connecting-ip') ||
-      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
-      '127.0.0.1';
-
-    // Rate Limiting Check
-    if (!checkRateLimit(ip, 10, 60 * 1000)) {
+  const handleRepairPhoneLookup = async (
+    c: any,
+    rawPhone: string,
+    rawPage?: string | number,
+    rawLimit?: string | number
+  ) => {
+    c.header('Cache-Control', 'no-store');
+    if (await isPublicLookupQuarantined()) {
       return c.json(
         {
-          error: 'RATE_LIMIT_EXCEEDED: Quý khách đã tra cứu quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau 1 phút để bảo vệ thông tin.',
+          error:
+            'SERVICE_QUARANTINED: Cổng tra cứu đang tạm khóa để đối soát bảo mật dữ liệu sau phục hồi. Quý khách vui lòng liên hệ trực tiếp cửa hàng.',
+        },
+        503
+      );
+    }
+
+    const ip = getTrustedClientIp(c, env);
+    if (!(await distributedLimiter.consume(`pub:ip:${ip}`, { maxAttempts: 10, windowMs: 60 * 1000 }))) {
+      return c.json(
+        {
+          error:
+            'RATE_LIMIT_EXCEEDED: Quý khách đã tra cứu quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau 1 phút để bảo vệ thông tin.',
         },
         429
       );
     }
 
-    // Validate phone
     const cleanedPhone = normalizePhone(rawPhone);
     if (!cleanedPhone || cleanedPhone.length !== 10 || !cleanedPhone.startsWith('0')) {
       return c.json(
         {
-          error: 'INVALID_PHONE: Số điện thoại không đúng định dạng. Vui lòng nhập số điện thoại gồm 10 chữ số (ví dụ: 0901234567 hoặc +84...).',
+          error:
+            'INVALID_PHONE: Số điện thoại không đúng định dạng. Vui lòng nhập số điện thoại gồm 10 chữ số (ví dụ: 0901234567 hoặc +84...).',
         },
         400
       );
     }
 
-    // Exact phone matching - Prioritize tickets currently in progress!
+    if (!(await distributedLimiter.consume(`pub:rphone:${cleanedPhone}`, { maxAttempts: 10, windowMs: 60 * 1000 }))) {
+      return c.json(
+        {
+          error: 'RATE_LIMIT_EXCEEDED: Số điện thoại này đã được tra cứu quá nhiều lần trong 1 phút. Vui lòng thử lại sau.',
+        },
+        429
+      );
+    }
+
+    const phoneVariants = buildPhoneIndexVariants(cleanedPhone);
     const query = `
-      SELECT DISTINCT
-        t.id,
-        t.ticket_code,
-        d.brand as device_brand,
-        d.model_name as device_model,
-        d.color as device_color,
-        d.capacity as device_capacity,
-        t.customer_reported_fault,
-        t.status,
-        t.promise_date,
-        t.created_at
-      FROM repair_tickets t
-      JOIN devices d ON t.device_id = d.id
-      JOIN partners p ON t.customer_id = p.id
-      WHERE (
-        p.phone = ?
-        OR REPLACE(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '.', ''), '-', ''), '+84', '0') = ?
-        OR (
-          SUBSTR(REPLACE(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '.', ''), '-', ''), '+84', '0'), 1, 2) = '84'
-          AND '0' || SUBSTR(REPLACE(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '.', ''), '-', ''), '+84', '0'), 3) = ?
-        )
-        OR t.contact_phone = ?
-        OR REPLACE(REPLACE(REPLACE(REPLACE(t.contact_phone, ' ', ''), '.', ''), '-', ''), '+84', '0') = ?
+      SELECT
+        id, ticket_code, device_brand, device_model, device_color, device_capacity,
+        customer_reported_fault, status, promise_date, created_at
+      FROM (
+        SELECT
+          t.id, t.ticket_code,
+          d.brand as device_brand, d.model_name as device_model, d.color as device_color, d.capacity as device_capacity,
+          t.customer_reported_fault, t.status, t.promise_date, t.created_at
+        FROM partners p
+        JOIN repair_tickets t ON t.customer_id = p.id
+        JOIN devices d ON t.device_id = d.id
+        WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(p.phone, ''), ' ', ''), '.', ''), '-', ''), '(', ''), ')', '') IN (?, ?, ?)
+          AND (p.is_anonymized IS NULL OR p.is_anonymized = 0)
+        UNION
+        SELECT
+          t.id, t.ticket_code,
+          d.brand as device_brand, d.model_name as device_model, d.color as device_color, d.capacity as device_capacity,
+          t.customer_reported_fault, t.status, t.promise_date, t.created_at
+        FROM repair_tickets t
+        JOIN partners p ON t.customer_id = p.id
+        JOIN devices d ON t.device_id = d.id
+        WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(t.contact_phone, ''), ' ', ''), '.', ''), '-', ''), '(', ''), ')', '') IN (?, ?, ?)
+          AND (p.is_anonymized IS NULL OR p.is_anonymized = 0)
       )
-      AND (p.is_anonymized IS NULL OR p.is_anonymized = 0)
-      ORDER BY 
-        CASE 
-          WHEN t.status IN ('DELIVERED', 'CANCELLED_CANNOT_REPAIR') THEN 1 
-          ELSE 0 
+      ORDER BY
+        CASE
+          WHEN status IN ('DELIVERED', 'CANCELLED_CANNOT_REPAIR') THEN 1
+          ELSE 0
         END ASC,
-        t.created_at DESC
+        created_at DESC
     `;
 
-    const results = db.prepare(query).bind(rawPhone.trim(), cleanedPhone, cleanedPhone, rawPhone.trim(), cleanedPhone).all<{
-      id: number;
-      ticket_code: string;
-      device_brand: string;
-      device_model: string;
-      device_color?: string;
-      device_capacity?: string;
-      customer_reported_fault: string;
-      status: string;
-      promise_date?: string;
-      created_at: string;
-    }>();
-
-    const whitelistedTickets = (results.results || []).map((row) => {
+    const results = await db.prepare(query).bind(...phoneVariants, ...phoneVariants).all<any>();
+    const allTickets = (results.results || []).map((row: any) => {
       const statusInfo = getRepairStatusInfo(row.status);
       const deviceLabel = [
         row.device_brand,
@@ -366,109 +463,117 @@ export function createPublicRoutes(db: D1DatabaseLocal) {
       };
     });
 
+    const { page, limit } = parsePagination(
+      (k) => (k === 'page' ? rawPage ?? c.req.query('page') : rawLimit ?? c.req.query('limit')),
+      10,
+      50
+    );
+    const meta = buildPaginationMeta(allTickets.length, page, limit);
+    const startIdx = (meta.page - 1) * limit;
+    const pagedTickets = allTickets.slice(startIdx, startIdx + limit);
+
     return c.json({
       success: true,
       phone_searched: maskPhone(cleanedPhone),
-      count: whitelistedTickets.length,
-      tickets: whitelistedTickets,
-      notice: 'Tra cứu bằng số điện thoại ở chế độ chỉ đọc tiến độ. Mọi xác nhận sửa chữa hoặc duyệt giá cần thực hiện qua Zalo hoặc mã bí mật.',
+      count: pagedTickets.length,
+      ...meta,
+      tickets: pagedTickets,
+      notice:
+        'Tra cứu bằng số điện thoại ở chế độ chỉ đọc tiến độ. Mọi xác nhận sửa chữa hoặc duyệt giá cần thực hiện qua Zalo hoặc mã bí mật.',
     });
   };
 
-  // GET /api/public/repair/phone?phone=0901234567
-  router.get('/repair/phone', async (c) => {
-    const rawPhone = c.req.query('phone') || '';
-    return handleRepairPhoneLookup(c, rawPhone);
+  router.get('/repair/phone', (c) => {
+    c.header('Allow', 'POST');
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      {
+        error:
+          'METHOD_NOT_ALLOWED: Không hỗ trợ truyền số điện thoại trên URL (GET). Vui lòng gửi POST JSON tới /api/public/repair/phone.',
+        status: 405,
+      },
+      405
+    );
   });
 
-  // POST /api/public/repair/phone
   router.post('/repair/phone', async (c) => {
     try {
       const body = await c.req.json();
-      return handleRepairPhoneLookup(c, body?.phone || '');
+      return handleRepairPhoneLookup(c, body?.phone || '', body?.page, body?.limit);
     } catch {
       return c.json({ error: 'INVALID_REQUEST: Dữ liệu gửi lên không đúng định dạng JSON' }, 400);
     }
   });
 
   // =========================================================================
-  // 3. COMPLEMENTARY QR / SECRET TOKEN LOOKUP (Tra cứu bổ sung bằng Token)
+  // 3. COMPLEMENTARY QR / SECRET TOKEN LOOKUP
   // =========================================================================
   router.get('/track/:token', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    if (await isPublicLookupQuarantined()) {
+      return c.json(
+        {
+          error:
+            'SERVICE_QUARANTINED: Cổng tra cứu đang tạm khóa để đối soát bảo mật dữ liệu sau phục hồi. Quý khách vui lòng liên hệ trực tiếp cửa hàng.',
+        },
+        503
+      );
+    }
     const rawToken = c.req.param('token');
     if (!rawToken || rawToken.length < 6) {
       return c.json({ error: 'Mã tra cứu không hợp lệ' }, 400);
     }
 
     const tokenHash = await hashToken(rawToken);
-
-    // Look up token
-    const tokenRecord = db.prepare(`
-      SELECT id, scope_type, scope_id, is_revoked, failure_count, expires_at
-      FROM customer_access_tokens
-      WHERE token_hash = ?
-    `).bind(tokenHash).first<{
-      id: number;
-      scope_type: 'REPAIR' | 'WARRANTY';
-      scope_id: number;
-      is_revoked: number;
-      failure_count: number;
-      expires_at: string;
-    }>();
+    const tokenRecord = await db
+      .prepare(
+        `SELECT id, scope_type, scope_id, is_revoked, failure_count, expires_at
+         FROM customer_access_tokens
+         WHERE token_hash = ?`
+      )
+      .bind(tokenHash)
+      .first<{
+        id: number;
+        scope_type: 'REPAIR' | 'WARRANTY';
+        scope_id: number;
+        is_revoked: number;
+        failure_count: number;
+        expires_at: string;
+      }>();
 
     if (!tokenRecord || tokenRecord.is_revoked === 1) {
       return c.json({ error: 'Mã tra cứu không tồn tại hoặc đã bị thu hồi' }, 404);
     }
 
-    // For REPAIR tokens only, enforce token expiry if set; for WARRANTY tokens, always show expired status consistently with phone lookup (F10)
     if (tokenRecord.scope_type === 'REPAIR' && new Date(tokenRecord.expires_at) < new Date()) {
       return c.json({ error: 'Mã tra cứu đã hết hạn' }, 410);
     }
 
     if (tokenRecord.scope_type === 'REPAIR') {
-      const ticket = db.prepare(`
-        SELECT 
-          t.ticket_code,
-          d.brand as device_brand,
-          d.model_name as device_model,
-          d.color as device_color,
-          t.customer_reported_fault,
-          t.status,
-          t.agreed_check_fee,
-          t.promise_date,
-          t.created_at
-        FROM repair_tickets t
-        JOIN devices d ON t.device_id = d.id
-        WHERE t.id = ?
-      `).bind(tokenRecord.scope_id).first<{
-        ticket_code: string;
-        device_brand: string;
-        device_model: string;
-        device_color?: string;
-        customer_reported_fault: string;
-        status: string;
-        agreed_check_fee: number;
-        promise_date?: string;
-        created_at: string;
-      }>();
+      const [ticket, quote] = await Promise.all([
+        db
+          .prepare(
+            `SELECT
+               t.ticket_code, d.brand as device_brand, d.model_name as device_model, d.color as device_color,
+               t.customer_reported_fault, t.status, t.agreed_check_fee, t.promise_date, t.created_at
+             FROM repair_tickets t
+             JOIN devices d ON t.device_id = d.id
+             WHERE t.id = ?`
+          )
+          .bind(tokenRecord.scope_id)
+          .first<any>(),
+        db
+          .prepare(
+            `SELECT version, estimated_fee, warranty_terms, items_detail_json
+             FROM repair_quotes
+             WHERE ticket_id = ? AND status = 'APPROVED'
+             ORDER BY version DESC LIMIT 1`
+          )
+          .bind(tokenRecord.scope_id)
+          .first<any>(),
+      ]);
 
-      if (!ticket) {
-        return c.json({ error: 'Hồ sơ sửa chữa không tồn tại' }, 404);
-      }
-
-      // Latest approved quote if any
-      const quote = db.prepare(`
-        SELECT version, estimated_fee, warranty_terms, items_detail_json
-        FROM repair_quotes
-        WHERE ticket_id = ? AND status = 'APPROVED'
-        ORDER BY version DESC LIMIT 1
-      `).bind(tokenRecord.scope_id).first<{
-        version: number;
-        estimated_fee: number;
-        warranty_terms?: string;
-        items_detail_json: string;
-      }>();
-
+      if (!ticket) return c.json({ error: 'Hồ sơ sửa chữa không tồn tại' }, 404);
       const statusInfo = getRepairStatusInfo(ticket.status);
 
       return c.json({
@@ -495,35 +600,20 @@ export function createPublicRoutes(db: D1DatabaseLocal) {
     }
 
     if (tokenRecord.scope_type === 'WARRANTY') {
-      const warranty = db.prepare(`
-        SELECT 
-          w.entitlement_code,
-          d.brand as device_brand,
-          d.model_name as device_model,
-          w.component_name,
-          w.start_date,
-          w.current_end_date,
-          w.status,
-          p.terms_text as policy_terms
-        FROM warranty_entitlements w
-        JOIN devices d ON w.device_id = d.id
-        LEFT JOIN warranty_policies p ON w.policy_id = p.id
-        WHERE w.id = ?
-      `).bind(tokenRecord.scope_id).first<{
-        entitlement_code: string;
-        device_brand: string;
-        device_model: string;
-        component_name: string;
-        start_date: string;
-        current_end_date: string;
-        status: string;
-        policy_terms?: string;
-      }>();
+      const warranty = await db
+        .prepare(
+          `SELECT
+             w.entitlement_code, d.brand as device_brand, d.model_name as device_model,
+             w.component_name, w.start_date, w.current_end_date, w.status, p.terms_text as policy_terms
+           FROM warranty_entitlements w
+           JOIN devices d ON w.device_id = d.id
+           LEFT JOIN warranty_policies p ON w.policy_id = p.id
+           WHERE w.id = ?`
+        )
+        .bind(tokenRecord.scope_id)
+        .first<any>();
 
-      if (!warranty) {
-        return c.json({ error: 'Hồ sơ bảo hành không tồn tại' }, 404);
-      }
-
+      if (!warranty) return c.json({ error: 'Hồ sơ bảo hành không tồn tại' }, 404);
       const todayStr = getVietnamTodayStr();
       const statusInfo = getWarrantyStatusInfo(warranty.status, warranty.current_end_date, todayStr, warranty.start_date);
 

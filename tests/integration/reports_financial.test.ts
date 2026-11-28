@@ -65,8 +65,8 @@ describe('Phase 6: Managerial Financial P&L Report (NT20)', () => {
     `);
   });
 
-  it('NT20: P&L Report correctly computes Net Revenue, Gross Profit, Warranty, Overhead and Net Profit', () => {
-    const pnl = reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
+  it('NT20: P&L Report correctly computes Net Revenue, Gross Profit, Warranty, Overhead and Net Profit', async () => {
+    const pnl = await reportService.generateFinancialPnLReport('2026-11-01', '2026-11-30');
 
     // Net Revenue = 20.000.000 (sale) + 1.500.000 (repair) = 21.500.000 VND
     expect(pnl.netRevenue).toBe(21500000);
